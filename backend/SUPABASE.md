@@ -1,42 +1,45 @@
-# Using Supabase as the shared database
+# Shared Supabase database
 
-Supabase is just a hosted PostgreSQL server, so Django talks to it exactly like the local
-one. Nothing in the code changes, only the `POSTGRES_*` values in `backend/.env`.
+The team shares ONE PostgreSQL database hosted on Supabase. It is already created,
+migrated and seeded. You only need to point your `backend/.env` at it.
 
-## 1. Create the project (once, by the database owner)
-1. supabase.com -> New project. Name `perfumelab`, region **Central EU (Frankfurt)**.
-2. Save the database password it asks for (this is `POSTGRES_PASSWORD`).
-3. Project -> **Connect** -> "Session pooler". It shows a URI like
-   `postgresql://postgres.abcdefghijkl:[PASSWORD]@aws-0-eu-central-1.pooler.supabase.com:5432/postgres`
+## Connect (every teammate)
 
-Use the **session pooler**, not the "direct connection" (`db.<ref>.supabase.co`): the direct
-one is IPv6-only and fails on most home/campus networks.
-
-## 2. Fill in backend/.env (every teammate)
+Replace the `POSTGRES_*` lines in `backend/.env` with:
 
     POSTGRES_DB=postgres
-    POSTGRES_USER=postgres.abcdefghijkl
-    POSTGRES_PASSWORD=<the project password>
-    POSTGRES_HOST=aws-0-eu-central-1.pooler.supabase.com
+    POSTGRES_USER=postgres.vzylsnrqziznbflacedm
+    POSTGRES_PASSWORD=<ask in the team group chat>
+    POSTGRES_HOST=aws-0-ap-northeast-1.pooler.supabase.com
     POSTGRES_PORT=5432
     POSTGRES_SSLMODE=require
     POSTGRES_CONN_MAX_AGE=60
 
-Share these values privately (WhatsApp/Jira DM), never commit `.env`.
+Keep a copy of your old `.env` (for example `.env.local`) if you want to switch back to a
+local database later. `.env` and `.env.*` are git-ignored: never commit the password.
 
-## 3. Create the tables and data (once)
+Then run the backend as usual: `python manage.py runserver`.
+Check: `GET /api/health/` returns `"database": "connected"`.
 
-    python manage.py migrate
-    python manage.py seed_products
-    python manage.py link_product_images
-    python manage.py seed_demo_users
+## Rules for the shared database
 
-Check: `python manage.py dbshell` or `GET /api/health/` -> `"database": "connected"`.
+- Do NOT create a new Supabase project.
+- Do NOT run `seed_products`, `link_product_images` or `seed_demo_users`: the data is
+  already there (29 products, demo accounts `customer@`, `sales@`, `product@`,
+  `support@demo.com`, password `Demo1234`).
+- Do NOT run `flush`, drop tables or reset migrations: it deletes everyone's data.
+- New migration? After it is merged to `main`, ONE person runs `python manage.py migrate`
+  and tells the group.
+- Run tests against your LOCAL Postgres, not Supabase. `manage.py test` creates a separate
+  test database, which is slow on Supabase and the free tier may refuse it.
 
-## Notes
-- Tests: `manage.py test` creates a separate `test_postgres` database. Run tests against
-  your LOCAL Postgres, not Supabase (slow, and the free tier may refuse CREATE DATABASE).
+## Troubleshooting
+
+- Cannot connect / timeout: free projects pause after a week without use. Open the
+  Supabase dashboard and press "Restore".
+- Password authentication failed: check `POSTGRES_USER` includes the `.vzylsnrqziznbflacedm`
+  part and the password has no extra spaces.
+- Use the session pooler host above, not `db.<ref>.supabase.co` (that one is IPv6-only and
+  fails on most home/campus networks).
 - Port 6543 (transaction pooler) also works; settings then turn off server-side cursors
   automatically. Prefer 5432.
-- Free projects pause after a week without use: open the dashboard and press "Restore".
-- To go back to local Postgres just restore the old `.env` values.
