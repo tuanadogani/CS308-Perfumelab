@@ -563,11 +563,12 @@ input[type="checkbox"] { accent-color: var(--ink); width: 16px; height: 16px; cu
 .added-modal__related { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 .added-modal__related > h2 { font-size: 1rem; margin-bottom: 12px; }
 .added-modal__recommendations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
-.added-modal__recommendation { min-width: 0; }
+.added-modal__recommendation { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.added-modal__add { margin-top: auto; padding: .65rem .4rem; width: 100%; }
 .added-modal__recommendation h3 { font-size: 1rem; margin: 6px 0; }
 .added-modal__recommendation p { margin: 6px 0; }
 .added-modal__recommendation .eyebrow { font-size: .65rem; }
-.added-modal__recommendation:hover h3 { text-decoration: underline; }
+.added-modal__recommendation a:hover h3 { text-decoration: underline; }
 .added-modal__media { display: grid; place-items: center; height: 112px; background: var(--surface); margin-bottom: 8px; border-radius: 6px; }
 .added-modal__media img, .added-modal__media svg { max-width: 100%; max-height: 96px; object-fit: contain; }
 @media (max-width: 600px) {

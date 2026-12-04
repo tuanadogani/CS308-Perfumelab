@@ -7,8 +7,9 @@ import PriceTag from './PriceTag';
 
 const RECOMMENDATION_WAIT_MS = 400;
 
-export default function AddedToCartModal({ product, quantity, items, onClose }) {
+export default function AddedToCartModal({ product, quantity, items, onAddItem, onClose }) {
   const dialog = useRef(null);
+  const closeButton = useRef(null);
   const [catalog, setCatalog] = useState(null);
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export default function AddedToCartModal({ product, quantity, items, onClose }) 
       <div className="added-modal__content">
         <header className="added-modal__header">
           <h2 id="added-modal-title"><span className="added-modal__check" aria-hidden="true">✓</span> Added to your cart</h2>
-          <button type="button" className="cart-notice__close" aria-label="Close" onClick={onClose} autoFocus>×</button>
+          <button ref={closeButton} type="button" className="cart-notice__close" aria-label="Close" onClick={onClose} autoFocus>×</button>
         </header>
         <div className="added-modal__product">
           <PerfumeBottle color={product.color} variant={product.id} size={100} alt={product.name} imageUrl={product.imageUrl} />
@@ -65,11 +66,21 @@ export default function AddedToCartModal({ product, quantity, items, onClose }) 
           <h2 id="recommendations-title">You may also like</h2>
           <div className="added-modal__recommendations">
             {recommendations.map((candidate) => (
-              <Link key={candidate.id} className="added-modal__recommendation" to={`/shop/${candidate.id}`} onClick={onClose}>
-                <div className="added-modal__media"><PerfumeBottle color={candidate.color} variant={candidate.id} size={150} alt={candidate.name} imageUrl={candidate.imageUrl} /></div>
-                <p className="eyebrow">{candidate.brand}</p><h3>{candidate.name}</h3>
-                <p className="muted small">{candidate.volumeMl} ml</p><PriceTag product={candidate} />
-              </Link>
+              <article key={candidate.id} className="added-modal__recommendation">
+                <Link to={`/shop/${candidate.id}`} onClick={onClose}>
+                  <div className="added-modal__media"><PerfumeBottle color={candidate.color} variant={candidate.id} size={150} alt="" imageUrl={candidate.imageUrl} /></div>
+                  <p className="eyebrow">{candidate.brand}</p><h3>{candidate.name}</h3>
+                  <p className="muted small">{candidate.volumeMl} ml</p><PriceTag product={candidate} />
+                </Link>
+                <button type="button" className="btn btn-ghost added-modal__add"
+                  aria-label={`Add to Cart: ${candidate.name}`}
+                  onClick={() => {
+                    closeButton.current.focus();
+                    onAddItem(candidate);
+                  }}>
+                  Add to Cart
+                </button>
+              </article>
             ))}
           </div>
         </section>}

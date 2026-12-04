@@ -71,10 +71,10 @@ export function CartProvider({ children }) {
       {children}
       {state.notice?.success && (
         <AddedToCartModal
-          key={state.notice.id}
           product={state.notice.product}
           quantity={state.notice.quantity}
           items={state.items}
+          onAddItem={value.addItem}
           onClose={() => dispatch({ type: 'DISMISS_NOTICE', id: state.notice.id })}
         />
       )}
