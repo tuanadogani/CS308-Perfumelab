@@ -1,6 +1,6 @@
 """HTTP tests for the cart API used by the cart and checkout pages (Scrum 44, 39)."""
 from django.urls import reverse
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from catalog.factories import make_product, make_user
 
@@ -90,6 +90,33 @@ class CartApiTests(APITestCase):
     def test_login_required(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(reverse("cart")).status_code, 401)
+
+
+class CartSessionTests(APITestCase):
+    def test_account_cart_survives_logout_and_login_from_a_new_client(self):
+        user = make_user()
+        product = make_product(price="750.00", stock=3)
+        credentials = {"email": user.email, "password": "TestPassword!2026"}
+
+        first_client = APIClient()
+        login = first_client.post(reverse("login"), credentials, format="json")
+        self.assertEqual(login.status_code, 200)
+        first_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        added = first_client.post(
+            reverse("cart-items"), {"productId": product.pk, "quantity": 2}, format="json"
+        )
+        self.assertEqual(added.status_code, 201)
+        logout = first_client.post(reverse("logout"), {"refresh": login.data["refresh"]}, format="json")
+        self.assertEqual(logout.status_code, 204)
+
+        new_client = APIClient()
+        self.assertEqual(new_client.get(reverse("cart")).status_code, 401)
+        login = new_client.post(reverse("login"), credentials, format="json")
+        self.assertEqual(login.status_code, 200)
+        new_client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        restored = new_client.get(reverse("cart"))
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(restored.data, added.data)
 
 
 class CartStockLimitMessageTests(APITestCase):
