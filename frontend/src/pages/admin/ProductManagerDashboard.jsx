@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import ProductManagerInvoices from './ProductManagerInvoices';
 import {
   getManagedProducts, createProduct, updateProduct, deactivateProduct,
   getManagedCategories, createCategory, updateCategory, deleteCategory,
@@ -13,6 +14,7 @@ const TABS = [
   ['products', 'Products & Stock'],
   ['categories', 'Categories'],
   ['deliveries', 'Deliveries'],
+  ['invoices', 'Invoices'],
   ['comments', 'Comments'],
 ];
 
@@ -155,6 +157,7 @@ export default function ProductManagerDashboard() {
       {ready && tab === 'comments' && (
         <CommentsTab comments={comments} setComments={setComments} flash={flash} />
       )}
+      {tab === 'invoices' && <ProductManagerInvoices />}
     </div>
   );
 }
