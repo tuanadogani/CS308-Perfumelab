@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsSalesManager
+from accounts.permissions import IsProductManager, IsSalesManager
 
 from .invoices import render_invoice_pdf
 from .models import Invoice, Order, OrderItem, OrderStatus
@@ -79,6 +79,18 @@ class SalesInvoicePdfView(APIView):
         disposition = "attachment" if should_download else "inline"
         response["Content-Disposition"] = f'{disposition}; filename="{invoice.number}.pdf"'
         return response
+
+
+class ProductManagerInvoiceListView(SalesInvoiceListView):
+    permission_classes = [IsProductManager]
+
+
+class ProductManagerInvoiceDetailView(SalesInvoiceDetailView):
+    permission_classes = [IsProductManager]
+
+
+class ProductManagerInvoicePdfView(SalesInvoicePdfView):
+    permission_classes = [IsProductManager]
 
 
 class SalesRevenueReportView(APIView):

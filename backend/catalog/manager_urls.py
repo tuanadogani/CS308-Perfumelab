@@ -1,8 +1,13 @@
 from django.urls import path
+from orders.views import (ProductManagerInvoiceListView, ProductManagerInvoiceDetailView,
+                          ProductManagerInvoicePdfView)
 from .manager import (ManagerProducts, ManagerProduct, ManagerCategories, ManagerCategory,
                       ManagerDeliveries, ManagerOrderStatus, ManagerComments, ManagerComment)
 
 urlpatterns = [
+    path('invoices/', ProductManagerInvoiceListView.as_view(), name='product-manager-invoice-list'),
+    path('invoices/<int:pk>/', ProductManagerInvoiceDetailView.as_view(), name='product-manager-invoice-detail'),
+    path('invoices/<int:pk>/pdf/', ProductManagerInvoicePdfView.as_view(), name='product-manager-invoice-pdf'),
     path('products/', ManagerProducts.as_view()),
     path('products/<int:pk>/', ManagerProduct.as_view()),
     path('categories/', ManagerCategories.as_view()),

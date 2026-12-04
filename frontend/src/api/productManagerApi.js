@@ -1,4 +1,4 @@
-import { request } from './client';
+import { request, requestBlob } from './client';
 
 /**
  * Product manager endpoints (backend/catalog/manager.py), all under /product-manager/:
@@ -31,6 +31,9 @@ export const updateCategory = (pk, body) => request(`${BASE}/categories/${id(pk)
 export const deleteCategory = (pk) => request(`${BASE}/categories/${id(pk)}/`, { method: 'DELETE' });
 
 export const getDeliveries = () => request(`${BASE}/deliveries/`);
+export const getManagedInvoices = () => request(`${BASE}/invoices/`);
+export const getManagedInvoicePdf = (pk, download = false) =>
+  requestBlob(`${BASE}/invoices/${id(pk)}/pdf/${download ? '?download=true' : ''}`);
 export const advanceOrderStatus = (orderId, status) =>
   request(`${BASE}/orders/${id(orderId)}/status/`, { method: 'PATCH', body: { status } });
 
