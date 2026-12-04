@@ -8,12 +8,12 @@ migrated and seeded. You only need to point your `backend/.env` at it.
 Replace the `POSTGRES_*` lines in `backend/.env` with:
 
     POSTGRES_DB=postgres
-    POSTGRES_USER=postgres.vzylsnrqziznbflacedm
+    POSTGRES_USER=postgres.vdgjrfaveoecmufppymp
     POSTGRES_PASSWORD=<ask in the team group chat>
-    POSTGRES_HOST=aws-0-ap-northeast-1.pooler.supabase.com
-    POSTGRES_PORT=5432
+    POSTGRES_HOST=aws-0-eu-central-1.pooler.supabase.com
+    POSTGRES_PORT=6543
     POSTGRES_SSLMODE=require
-    POSTGRES_CONN_MAX_AGE=60
+    POSTGRES_CONN_MAX_AGE=0
 
 Keep a copy of your old `.env` (for example `.env.local`) if you want to switch back to a
 local database later. `.env` and `.env.*` are git-ignored: never commit the password.
@@ -37,9 +37,10 @@ Check: `GET /api/health/` returns `"database": "connected"`.
 
 - Cannot connect / timeout: free projects pause after a week without use. Open the
   Supabase dashboard and press "Restore".
-- Password authentication failed: check `POSTGRES_USER` includes the `.vzylsnrqziznbflacedm`
+- Password authentication failed: check `POSTGRES_USER` includes the `.vdgjrfaveoecmufppymp`
   part and the password has no extra spaces.
 - Use the session pooler host above, not `db.<ref>.supabase.co` (that one is IPv6-only and
   fails on most home/campus networks).
-- Port 6543 (transaction pooler) also works; settings then turn off server-side cursors
-  automatically. Prefer 5432.
+- Use port 6543 (transaction pooler) with `POSTGRES_CONN_MAX_AGE=0`. Port 5432 (session
+  pooler) allows only 15 connections for the whole team and fails with
+  `EMAXCONNSESSION max clients reached`. Settings turn off server-side cursors on 6543.
