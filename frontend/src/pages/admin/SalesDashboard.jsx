@@ -5,6 +5,7 @@ import {
   getRevenueReport, getInvoices, getInvoicePdf, setDiscount, getRefunds, receiveRefund, decideRefund,
 } from '../../api/salesApi';
 import { getProducts, getCategories } from '../../api/productApi';
+import SalesPricing from './SalesPricing';
 
 // Sales manager panel (Requirement 11): revenue / profit report, invoices, discounts.
 // Requirement 16: return requests are received, then approved (card refund + restock) or rejected.
@@ -12,7 +13,8 @@ import { getProducts, getCategories } from '../../api/productApi';
 const TABS = [
   ['revenue', 'Revenue Report'],
   ['invoices', 'Invoices'],
-  ['discounts', 'Pricing & Discounts'],
+  ['pricing', 'Product Prices'],
+  ['discounts', 'Discounts'],
   ['refunds', 'Refund Requests'],
 ];
 
@@ -82,6 +84,7 @@ export default function SalesDashboard() {
       {tab === 'revenue' && <RevenueTab range={range} />}
       {tab === 'invoices' && <InvoicesTab range={range} />}
       {tab === 'discounts' && <DiscountsTab />}
+      {tab === 'pricing' && <SalesPricing />}
       {tab === 'refunds' && <RefundsTab />}
     </div>
   );
