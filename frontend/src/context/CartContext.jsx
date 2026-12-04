@@ -71,6 +71,7 @@ export function CartProvider({ children }) {
       {children}
       {state.notice?.success && (
         <AddedToCartModal
+          key={state.notice.id}
           product={state.notice.product}
           quantity={state.notice.quantity}
           items={state.items}
