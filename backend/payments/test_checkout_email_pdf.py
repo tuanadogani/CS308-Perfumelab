@@ -1,4 +1,4 @@
-"""Checkout edge cases, concurrent orders and SMTP delivery.
+"""Checkout edge cases, concurrent orders, SMTP delivery and the invoice PDF.
 
 Fills gaps not covered by the other suites:
   - a cart where only ONE line is sold out is rejected as a whole, and nothing is emailed
@@ -7,8 +7,10 @@ Fills gaps not covered by the other suites:
   - every parallel buyer gets exactly one invoice email, for their own order
   - the buyer who loses the race for the last bottle gets no email
   - the invoice really travels over SMTP (a local SMTP server, not a mocked smtplib)
+  - a price change after purchase does not change the invoice PDF or break its hash
 """
 import email
+import hashlib
 import io
 import socketserver
 import threading
@@ -23,7 +25,7 @@ from cart.models import Cart
 from cart.services import add_to_cart
 from catalog.factories import make_product, make_user
 from catalog.models import Product
-from orders.invoices import seal_and_email
+from orders.invoices import render_invoice_pdf, seal_and_email
 from orders.models import Invoice, Order
 from orders.services import place_order
 from payments.models import Payment
@@ -191,3 +193,24 @@ class SmtpRoundTripTests(TestCase):
         received_pdf = pdfs[0].get_payload(decode=True)
         self.assertEqual(received_pdf, sent_pdf)  # byte-for-byte, nothing lost in transit
         self.assertIn("2400.00 TL", pdf_text(received_pdf))
+
+
+# --------------------------------------------------------------- invoice PDF
+
+class InvoicePdfStabilityTests(TestCase):
+    def test_price_change_after_purchase_does_not_change_the_invoice(self):
+        user = make_user()
+        product = make_product(price="1200.00", stock=5)
+        cart = Cart.objects.create(user=user)
+        add_to_cart(cart, product, 1)
+        invoice = place_order(user, cart).invoice
+        seal_and_email(invoice)
+        invoice.refresh_from_db()
+
+        Product.objects.filter(pk=product.pk).update(price="999.00", base_price="999.00")
+        pdf = render_invoice_pdf(invoice)
+
+        self.assertEqual(hashlib.sha256(pdf).hexdigest(), invoice.pdf_sha256)
+        text = pdf_text(pdf)
+        self.assertIn("1200.00 TL", text)
+        self.assertNotIn("999.00", text)
