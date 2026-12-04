@@ -1,10 +1,14 @@
-"""Checkout edge cases.
+"""Checkout edge cases and concurrent orders.
 
 Fills gaps not covered by the other suites:
   - a cart where only ONE line is sold out is rejected as a whole, and nothing is emailed
   - paying again after a successful checkout finds an empty cart (no second charge/email)
+  - two buyers whose carts hold the same products in opposite order do not deadlock
+  - every parallel buyer gets exactly one invoice email, for their own order
+  - the buyer who loses the race for the last bottle gets no email
 """
 from django.core import mail
+from django.test import TransactionTestCase
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
@@ -12,8 +16,9 @@ from cart.models import Cart
 from cart.services import add_to_cart
 from catalog.factories import make_product, make_user
 from catalog.models import Product
-from orders.models import Order
+from orders.models import Invoice, Order
 from payments.models import Payment
+from payments import test_concurrency as helpers  # module import: keeps its tests from running twice
 
 CARD = {"cardNumber": "4242 4242 4242 4242", "holderName": "Ada Lovelace",
         "expiryMonth": 12, "expiryYear": 2030, "cvv": "123"}
@@ -59,3 +64,48 @@ class CheckoutEdgeCaseTests(APITestCase):
         self.assertIn("empty", second.data["message"])
         self.assertEqual(Payment.objects.count(), 1)  # charged once
         self.assertEqual(len(mail.outbox), 1)  # one invoice email
+
+
+# ---------------------------------------------------------- concurrent orders
+
+class ConcurrentOrderTests(TransactionTestCase):
+    """Real threads + real commits, so row locks and on_commit emails actually run."""
+
+    def test_opposite_order_carts_do_not_deadlock(self):
+        rose, oud = make_product(stock=5), make_product(stock=5)
+        ada, bob = make_user(), make_user()
+        helpers.cart_with(ada, rose, 1)
+        helpers.cart_with(ada, oud, 1)
+        helpers.cart_with(bob, oud, 1)   # Bob adds them the other way round
+        helpers.cart_with(bob, rose, 1)
+
+        self.assertEqual(helpers.run_together(ada, bob), [201, 201])  # run_together fails on a hang
+        rose.refresh_from_db()
+        oud.refresh_from_db()
+        self.assertEqual((rose.stock, oud.stock), (3, 3))
+
+    def test_each_parallel_buyer_gets_only_their_own_invoice(self):
+        buyers = [make_user() for _ in range(3)]
+        for user in buyers:
+            helpers.cart_with(user, make_product(stock=3), 1)
+
+        self.assertEqual(helpers.run_together(*buyers), [201] * 3)
+
+        self.assertEqual(len(mail.outbox), 3)
+        for user in buyers:
+            invoice = Invoice.objects.get(order__user=user)
+            sent = [m for m in mail.outbox if m.to == [user.email]]
+            self.assertEqual(len(sent), 1, user.email)
+            self.assertIn(invoice.number, sent[0].subject)
+            self.assertEqual(sent[0].attachments[0][0], f"{invoice.number}.pdf")
+
+    def test_buyer_who_loses_the_last_bottle_gets_no_email(self):
+        last = make_product(stock=1)
+        ada, bob = make_user(), make_user()
+        helpers.cart_with(ada, last, 1)
+        helpers.cart_with(bob, last, 1)
+
+        self.assertEqual(helpers.run_together(ada, bob), [201, 400])
+
+        winner = Order.objects.get().user
+        self.assertEqual([m.to for m in mail.outbox], [[winner.email]])
