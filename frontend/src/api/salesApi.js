@@ -17,6 +17,9 @@ const range = ({ startDate, endDate } = {}) => {
 };
 
 export const getRevenueReport = (params) => request(`/sales/revenue/${range(params)}`);
+export const getSalesProducts = () => request('/sales/products/');
+export const setProductPrice = (id, price) =>
+  request(`/sales/products/${encodeURIComponent(id)}/price/`, { method: 'PATCH', body: { price } });
 export const getInvoices = (params) => request(`/sales/invoices/${range(params)}`);
 export const getInvoice = (id) => request(`/sales/invoices/${encodeURIComponent(id)}/`);
 export const getInvoicePdf = (id, download = false) =>
