@@ -15,6 +15,7 @@ import ProfilePage from './pages/ProfilePage';
 import CheckoutPage from './pages/CheckoutPage';
 import InvoicePage from './pages/InvoicePage';
 import OrdersPage from './pages/OrdersPage';
+import NotificationsPage from './pages/NotificationsPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import SalesDashboard from './pages/admin/SalesDashboard';
 import ProductManagerDashboard from './pages/admin/ProductManagerDashboard';
@@ -43,6 +44,7 @@ export default function App() {
         <Route element={<ProtectedRoute roles={[ROLES.CUSTOMER]} />}>
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/orders/:id/invoice" element={<InvoicePage />} />
         </Route>
 
