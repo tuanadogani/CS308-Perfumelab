@@ -93,3 +93,17 @@ class PaymentRefund(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(amount__gte=0), name="payment_refund_amount_gte_0"),
         ]
+
+
+class CancellationRefund(models.Model):
+    """Money returned to the card when a paid order is cancelled before shipping (req 14)."""
+
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="cancellation_refund")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    transaction_id = models.CharField(max_length=40, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gte=0), name="cancellation_refund_amount_gte_0"),
+        ]

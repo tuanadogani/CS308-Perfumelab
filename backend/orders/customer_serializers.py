@@ -23,8 +23,17 @@ class CustomerOrderSerializer(serializers.ModelSerializer):
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
     deliveredAt = serializers.DateTimeField(source="delivered_at", read_only=True)
     items = CustomerOrderItemSerializer(many=True, read_only=True)
+    cancellationRefund = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
-        fields = ["id", "status", "total", "shippingAddress", "createdAt", "deliveredAt", "items"]
+        fields = ["id", "status", "total", "shippingAddress", "createdAt", "deliveredAt", "items",
+                  "cancellationRefund"]
         read_only_fields = fields
+
+    def get_cancellationRefund(self, order):
+        """{amount, transactionId} once a cancelled order's payment was refunded, else None."""
+        refund = getattr(getattr(order, "payment", None), "cancellation_refund", None)
+        if refund is None:
+            return None
+        return {"amount": f"{refund.amount:.2f}", "transactionId": refund.transaction_id}
