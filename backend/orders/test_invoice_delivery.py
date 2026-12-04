@@ -110,7 +110,8 @@ class EmailSettingsFromEnvTests(TestCase):
 
     def test_console_backend_by_default(self):
         env = {k: v for k, v in os.environ.items() if k != "EMAIL_BACKEND"}
-        with mock.patch.dict(os.environ, env, clear=True):
+        # don't re-read .env: a developer who configured Gmail there would fail this test
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("dotenv.load_dotenv"):
             import config.settings as settings_module
             loaded = importlib.reload(settings_module)
         self.assertEqual(loaded.EMAIL_BACKEND, "django.core.mail.backends.console.EmailBackend")
