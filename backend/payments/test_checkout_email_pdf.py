@@ -1,4 +1,4 @@
-"""Checkout edge cases and concurrent orders.
+"""Checkout edge cases, concurrent orders and SMTP delivery.
 
 Fills gaps not covered by the other suites:
   - a cart where only ONE line is sold out is rejected as a whole, and nothing is emailed
@@ -6,22 +6,35 @@ Fills gaps not covered by the other suites:
   - two buyers whose carts hold the same products in opposite order do not deadlock
   - every parallel buyer gets exactly one invoice email, for their own order
   - the buyer who loses the race for the last bottle gets no email
+  - the invoice really travels over SMTP (a local SMTP server, not a mocked smtplib)
 """
+import email
+import io
+import socketserver
+import threading
+
 from django.core import mail
-from django.test import TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from pypdf import PdfReader
 from rest_framework.test import APITestCase
 
 from cart.models import Cart
 from cart.services import add_to_cart
 from catalog.factories import make_product, make_user
 from catalog.models import Product
+from orders.invoices import seal_and_email
 from orders.models import Invoice, Order
+from orders.services import place_order
 from payments.models import Payment
 from payments import test_concurrency as helpers  # module import: keeps its tests from running twice
 
 CARD = {"cardNumber": "4242 4242 4242 4242", "holderName": "Ada Lovelace",
         "expiryMonth": 12, "expiryYear": 2030, "cvv": "123"}
+
+
+def pdf_text(pdf_bytes):
+    return "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
 
 
 # ---------------------------------------------------------------- edge cases
@@ -109,3 +122,72 @@ class ConcurrentOrderTests(TransactionTestCase):
 
         winner = Order.objects.get().user
         self.assertEqual([m.to for m in mail.outbox], [[winner.email]])
+
+
+# ------------------------------------------------------ real SMTP round trip
+
+class _SmtpHandler(socketserver.StreamRequestHandler):
+    """Just enough SMTP for smtplib: EHLO, MAIL, RCPT, DATA, QUIT."""
+
+    def reply(self, text):
+        self.wfile.write(text.encode() + b"\r\n")
+
+    def handle(self):
+        envelope = {"from": None, "to": [], "data": b""}
+        self.reply("220 localhost test SMTP")
+        while line := self.rfile.readline():
+            command = line.decode().strip()
+            verb = command.split(" ", 1)[0].upper()
+            if verb == "MAIL":
+                envelope["from"] = command.split(":", 1)[1].strip(" <>")
+            elif verb == "RCPT":
+                envelope["to"].append(command.split(":", 1)[1].strip(" <>"))
+            elif verb == "DATA":
+                self.reply("354 end with <CRLF>.<CRLF>")
+                body = []
+                while (data := self.rfile.readline()) != b".\r\n":
+                    body.append(data[1:] if data.startswith(b"..") else data)  # undo dot-stuffing
+                envelope["data"] = b"".join(body)
+                self.server.received.append(envelope)
+                envelope = {"from": None, "to": [], "data": b""}
+            elif verb == "QUIT":
+                self.reply("221 bye")
+                return
+            self.reply("250 OK")
+
+
+class SmtpRoundTripTests(TestCase):
+    def setUp(self):
+        self.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _SmtpHandler)
+        self.server.daemon_threads = True
+        self.server.received = []
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+        self.user = make_user(name="Ada Lovelace")
+        cart = Cart.objects.create(user=self.user)
+        add_to_cart(cart, make_product(price="1200.00", stock=5), 2)
+        self.invoice = place_order(self.user, cart).invoice
+
+    def test_invoice_is_delivered_over_a_real_smtp_connection(self):
+        port = self.server.server_address[1]
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+            EMAIL_HOST="127.0.0.1", EMAIL_PORT=port, EMAIL_USE_TLS=False, EMAIL_USE_SSL=False,
+            EMAIL_HOST_USER="", EMAIL_HOST_PASSWORD="", EMAIL_TIMEOUT=5,
+            DEFAULT_FROM_EMAIL="shop@perfumelab.test",
+        ):
+            sent_pdf = seal_and_email(self.invoice)
+
+        self.assertEqual(len(self.server.received), 1)
+        envelope = self.server.received[0]
+        self.assertEqual(envelope["from"], "shop@perfumelab.test")
+        self.assertEqual(envelope["to"], [self.user.email])
+
+        message = email.message_from_bytes(envelope["data"])
+        pdfs = [p for p in message.walk() if p.get_content_type() == "application/pdf"]
+        self.assertEqual(len(pdfs), 1)
+        received_pdf = pdfs[0].get_payload(decode=True)
+        self.assertEqual(received_pdf, sent_pdf)  # byte-for-byte, nothing lost in transit
+        self.assertIn("2400.00 TL", pdf_text(received_pdf))
