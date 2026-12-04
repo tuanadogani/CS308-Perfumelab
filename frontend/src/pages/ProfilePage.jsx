@@ -15,7 +15,10 @@ export default function ProfilePage() {
           <dt>Home Address</dt><dd>{user.homeAddress || '—'}</dd>
         </dl>
         {user.role === ROLES.CUSTOMER && (
-          <Link to="/orders" className="btn btn-dark">View my orders</Link>
+          <div className="notification__actions">
+            <Link to="/orders" className="btn btn-dark">View my orders</Link>
+            <Link to="/notifications" className="btn btn-ghost">Notifications</Link>
+          </div>
         )}
       </div>
     </div>

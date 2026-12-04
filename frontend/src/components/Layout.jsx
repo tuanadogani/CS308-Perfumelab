@@ -1,9 +1,10 @@
 import { Outlet } from 'react-router-dom';
 import Navbar from './Navbar';
+import { NotificationsProvider } from '../context/NotificationsContext';
 
 export default function Layout() {
   return (
-    <>
+    <NotificationsProvider>
       <Navbar />
       <main><Outlet /></main>
       <footer className="footer">
@@ -12,6 +13,6 @@ export default function Layout() {
           <span className="muted small">CS 308 Online Store · {new Date().getFullYear()}</span>
         </div>
       </footer>
-    </>
+    </NotificationsProvider>
   );
 }
