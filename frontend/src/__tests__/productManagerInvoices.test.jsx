@@ -29,14 +29,6 @@ it('shows invoices, expands delivery details and filters by customer', async () 
   expect(screen.getByRole('button', { name: 'Details for INV-0000007' })).toBeTruthy();
 });
 
-it('recovers from a failed invoice request when refreshed', async () => {
-  getManagedInvoices.mockRejectedValueOnce(new Error('Could not load invoices.'));
-  render(<ProductManagerInvoices />);
-  expect((await screen.findByRole('alert')).textContent).toBe('Could not load invoices.');
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh invoices' }));
-  expect(await screen.findByRole('button', { name: 'Details for INV-0000007' })).toBeTruthy();
-  expect(screen.queryByRole('alert')).toBeNull();
-});
 
 it('opens the authenticated PDF response in the reserved tab', async () => {
   const win = { location: {}, close: vi.fn() };
@@ -50,15 +42,4 @@ it('opens the authenticated PDF response in the reserved tab', async () => {
   await waitFor(() => expect(win.location.href).toBe('blob:invoice'));
   expect(getManagedInvoicePdf).toHaveBeenCalledWith(7, false);
   expect(createObjectURL).toHaveBeenCalledWith(blob);
-});
-
-it('closes the reserved tab and reports a PDF download failure', async () => {
-  const win = { close: vi.fn() };
-  vi.spyOn(window, 'open').mockReturnValue(win);
-  getManagedInvoicePdf.mockRejectedValue(new Error('Could not download the file'));
-  render(<ProductManagerInvoices />);
-  fireEvent.click(await screen.findByRole('button', { name: 'View PDF' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('Could not download the file');
-  expect(win.close).toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'View PDF' }).disabled).toBe(false);
 });

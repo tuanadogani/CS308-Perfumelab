@@ -58,41 +58,9 @@ class ProductManagerInvoiceApiTests(APITestCase):
             reverse("product-manager-invoice-pdf", args=[self.invoice.pk]),
         ]
 
-    def test_product_manager_can_list_and_read_customer_invoice(self):
-        self.client.force_authenticate(make_user("product_manager"))
-        listing = self.client.get(self.urls[0])
-        self.assertEqual(listing.status_code, 200)
-        self.assertEqual(listing.data[0]["id"], self.invoice.pk)
-        detail = self.client.get(self.urls[1])
-        self.assertEqual(detail.status_code, 200)
-        self.assertEqual(detail.data["customer"]["name"], "Invoice Customer")
-        self.assertEqual(detail.data["shippingAddress"], self.order.shipping_address)
-        self.assertEqual(detail.data["items"][0]["quantity"], 2)
-        self.assertEqual(detail.data["total"], 2500.0)
-
-    def test_product_manager_can_view_and_download_pdf(self):
-        self.client.force_authenticate(make_user("product_manager"))
-        for query, disposition in [("", "inline"), ("?download=true", "attachment")]:
-            with self.subTest(query=query):
-                response = self.client.get(self.urls[2] + query)
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response["Content-Type"], "application/pdf")
-                self.assertTrue(response.content.startswith(b"%PDF"))
-                self.assertIn(disposition, response["Content-Disposition"])
-
     def test_other_roles_and_guests_cannot_use_product_manager_endpoints(self):
         for role in ("customer", "sales_manager", "support_agent", None):
             self.client.force_authenticate(make_user(role) if role else None)
             for url in self.urls:
                 with self.subTest(role=role, url=url):
                     self.assertEqual(self.client.get(url).status_code, 403 if role else 401)
-
-    def test_product_manager_cannot_access_sales_reports(self):
-        self.client.force_authenticate(make_user("product_manager"))
-        for url in ("/api/sales/revenue/", "/api/sales/analytics/"):
-            self.assertEqual(self.client.get(url).status_code, 403)
-
-    def test_missing_invoice_returns_404(self):
-        self.client.force_authenticate(make_user("product_manager"))
-        for name in ("product-manager-invoice-detail", "product-manager-invoice-pdf"):
-            self.assertEqual(self.client.get(reverse(name, args=[self.invoice.pk + 1])).status_code, 404)

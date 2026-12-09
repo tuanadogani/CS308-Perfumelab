@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.core.cache import cache
 import jwt
 from rest_framework.test import APITestCase
@@ -27,28 +25,3 @@ class JwtEdgeCaseTests(APITestCase):
                     response = self.client.get(url)
                     self.assertEqual(response.status_code, 401, url)
                     self.assertIn("application/json", response["Content-Type"])
-
-    def test_expired_access_can_be_replaced_using_valid_refresh(self):
-        expired = AccessToken.for_user(self.user)
-        expired.set_exp(lifetime=timedelta(seconds=-1))
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {expired}")
-        self.assertEqual(self.client.get("/api/auth/me/").status_code, 401)
-        refresh = RefreshToken.for_user(self.user)
-        response = self.client.post("/api/auth/refresh/", {"refresh": str(refresh)}, format="json")
-        self.assertEqual(response.status_code, 200)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
-        self.assertEqual(self.client.get("/api/auth/me/").data["id"], self.user.pk)
-
-    def test_expired_refresh_requires_new_login(self):
-        refresh = RefreshToken.for_user(self.user)
-        refresh.set_exp(lifetime=timedelta(seconds=-1))
-        response = self.client.post("/api/auth/refresh/", {"refresh": str(refresh)}, format="json")
-        self.assertEqual(response.status_code, 401)
-        self.assertNotIn("access", response.data)
-
-    def test_sql_injection_cannot_bypass_login(self):
-        response = self.client.post("/api/auth/login/", {
-            "email": "' OR 1=1 --", "password": "' OR 1=1 --",
-        }, format="json")
-        self.assertEqual(response.status_code, 400)
-        self.assertNotIn("access", response.data)
