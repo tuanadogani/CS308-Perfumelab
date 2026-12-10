@@ -18,6 +18,7 @@ describe('checkout form helpers', () => {
   it('formats card number and expiry while typing', () => {
     expect(formatCardNumber('4242424242424242')).toBe('4242 4242 4242 4242');
     expect(formatCardNumber('4242-42ab42')).toBe('4242 4242');
+    expect(formatCardNumber('42424242424242421234')).toBe('4242 4242 4242 4242'); // stops at 16 digits
     expect(formatExpiry('1230')).toBe('12/30');
     expect(formatExpiry('1')).toBe('1');
   });

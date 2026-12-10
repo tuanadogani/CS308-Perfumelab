@@ -90,12 +90,12 @@ export default function CheckoutPage() {
             {errors.holderName && <span className="field-error">{errors.holderName}</span>}
           </label>
           <label>Card number
-            <input inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" {...field('cardNumber')} />
+            <input inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" maxLength={19} {...field('cardNumber')} />
             {errors.cardNumber && <span className="field-error">{errors.cardNumber}</span>}
           </label>
           <div className="checkout-card__row">
             <label>Expiry
-              <input inputMode="numeric" autoComplete="cc-exp" placeholder="MM/YY" {...field('expiry')} />
+              <input inputMode="numeric" autoComplete="cc-exp" placeholder="MM/YY" maxLength={5} {...field('expiry')} />
               {errors.expiry && <span className="field-error">{errors.expiry}</span>}
             </label>
             <label>CVV

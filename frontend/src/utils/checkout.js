@@ -3,8 +3,9 @@
 
 export const cardDigits = (value) => String(value ?? '').replace(/\D/g, '');
 
-/** "4242424242424242" -> "4242 4242 4242 4242" while typing (max 19 digits). */
-export const formatCardNumber = (value) => cardDigits(value).slice(0, 19).replace(/(\d{4})(?=\d)/g, '$1 ');
+/** "4242424242424242" -> "4242 4242 4242 4242" while typing; stops at 16 digits (xxxx xxxx xxxx xxxx). */
+export const CARD_MAX_DIGITS = 16;
+export const formatCardNumber = (value) => cardDigits(value).slice(0, CARD_MAX_DIGITS).replace(/(\d{4})(?=\d)/g, '$1 ');
 
 /** "1230" or "12/30" -> "12/30" while typing. */
 export function formatExpiry(value) {
@@ -26,7 +27,7 @@ export function validateCheckout(form, today = new Date()) {
   const errors = {};
   if (!form.holderName?.trim()) errors.holderName = 'Enter the name on the card.';
   const digits = cardDigits(form.cardNumber);
-  if (digits.length < 13 || digits.length > 19) errors.cardNumber = 'Card number must have 13–19 digits.';
+  if (digits.length < 13 || digits.length > CARD_MAX_DIGITS) errors.cardNumber = 'Card number must have 13–16 digits.';
   const expiry = parseExpiry(form.expiry);
   if (!expiry) {
     errors.expiry = 'Use MM/YY.';

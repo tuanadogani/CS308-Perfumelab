@@ -13,14 +13,13 @@ import { products as mockProducts, CATEGORIES, NOTE_FAMILIES } from '../mocks/pr
 const toList = (value) => (Array.isArray(value) ? value : [value]).filter(Boolean);
 
 export function filterAndSort(list, { q = '', category = '', brand = '', family = [], sort = 'popularity' } = {}) {
-  const term = q.trim().toLowerCase();
+  // "dior sauvage" or "bergamot, vanilla": every word must appear somewhere (same rule as the backend).
+  const terms = q.toLowerCase().split(/[\s,;/]+/).filter(Boolean);
   const families = toList(family);
   const out = list.filter((p) => {
-    // Requirement 7: search by name OR description. Out-of-stock products are still listed.
-    const matchesQ = !term ||
-      p.name.toLowerCase().includes(term) ||
-      p.description.toLowerCase().includes(term) ||
-      p.brand.toLowerCase().includes(term);
+    // Requirement 7: search by name, brand, description or notes. Out-of-stock products are still listed.
+    const text = [p.name, p.brand, p.description, ...Object.values(p.notes ?? {}).flat()].join(' ').toLowerCase();
+    const matchesQ = terms.every((t) => text.includes(t));
     return matchesQ &&
       (!category || p.category === category) &&
       (!brand || p.brand === brand) &&

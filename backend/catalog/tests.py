@@ -8,7 +8,7 @@ from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from .factories import make_product
-from .models import NoteFamily, Product
+from .models import NoteFamily, Product, ProductNote
 from .selectors import search_products
 
 
@@ -67,6 +67,25 @@ class SearchTests(TestCase):
 
     def test_search_matches_description(self):
         self.assertCountEqual(self.names(q="rose"), ["Rose Velours", "Citrus Day"])
+
+    def test_search_matches_every_word_across_brand_and_name(self):
+        make_product(name="Sauvage Test", brand="Dioro", description="Fresh spicy")
+        self.assertEqual(self.names(q="dioro sauvage"), ["Sauvage Test"])
+
+    def test_search_words_separated_by_commas_must_all_match(self):
+        self.assertEqual(self.names(q="rose, oud"), ["Rose Velours"])
+        self.assertCountEqual(self.names(q="rose,"), ["Rose Velours", "Citrus Day"])
+
+    def test_search_matches_note_names(self):
+        ProductNote.objects.create(product=self.cedar, tier="base", name="Vanilla")
+        self.assertEqual(self.names(q="vanilla"), ["Cedar Noir"])
+
+    def test_search_corrects_a_small_typo(self):
+        self.assertEqual(self.names(q="cedr noir"), ["Cedar Noir"])
+        self.assertEqual(self.names(q="velour rose"), ["Rose Velours"])
+
+    def test_search_unknown_word_returns_nothing(self):
+        self.assertEqual(self.names(q="rose zzzzqq"), [])
 
     def test_out_of_stock_still_searchable(self):
         self.assertIn("Cedar Noir", self.names(q="cedar"))
