@@ -181,5 +181,7 @@ class ManagerComment(APIView):
     def patch(self, request, pk):
         data = ModerationInput(data=request.data)
         data.is_valid(raise_exception=True)
-        comment = get_object_or_404(Comment.objects.select_for_update().select_related('product', 'user'), pk=pk)
+        # of=('self',): lock only the comment row. Without it the join also locked the product and the
+        # author, which deadlocked with checkouts and discounts of the same product (SCRUM-86).
+        comment = get_object_or_404(Comment.objects.select_for_update(of=('self',)).select_related('product', 'user'), pk=pk)
         return Response(CommentSerializer(review_comment(comment, request.user, data.validated_data['approve'])).data)
