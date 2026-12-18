@@ -1,60 +1,105 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ChatWidget from '../components/chat/ChatWidget';
-import { validateAttachment, MAX_ATTACHMENT_MB } from '../api/chatApi';
+import { validateAttachment, MAX_ATTACHMENT_MB, claimConversation, sendChatMessage, listConversations } from '../api/chatApi';
 
-// Live support chat widget (Requirement 13): launcher, sending messages, agent reply,
-// history kept after reload, staff do not see it, attachment checks.
+// Live support chat (Requirement 13): the customer widget on every page.
 
 const auth = vi.hoisted(() => ({ user: null }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: auth.user }) }));
+vi.mock('../context/CartContext', () => ({
+  useCart: () => ({ items: [{ productId: 7, name: 'Oud Royale', quantity: 2, price: 4200, stock: 5 }] }),
+}));
+vi.mock('../context/WishlistContext', () => ({ useWishlist: () => ({ items: [{ id: 3, name: 'Velours de Rose', price: 2890 }] }) }));
+vi.mock('../api/ordersApi', () => ({
+  getOrders: async () => [{ id: 55, status: 'in_transit', total: '8400.00', createdAt: '2026-12-01T10:00:00Z', items: [] }],
+}));
 
-beforeEach(() => { vi.useFakeTimers(); });
+const ross = { id: 1, name: 'Ross Customer', email: 'customer@demo.com', role: 'customer' };
+const joey = { id: 4, name: 'Joey Support', email: 'support@demo.com', role: 'support_agent' };
+
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   localStorage.clear();
   auth.user = null;
 });
 
-const openAndConnect = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Open live chat' }));
-  act(() => { vi.advanceTimersByTime(1000); });
+const openWidget = () => fireEvent.click(screen.getByRole('button', { name: 'Open live chat' }));
+const type = (text) => {
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
 };
+const newestConversation = async () => (await listConversations()).at(-1);
 
-describe('ChatWidget', () => {
+describe('ChatWidget (customer side)', () => {
   it('shows only the launcher until it is clicked, then opens the panel', () => {
     render(<ChatWidget />);
     expect(screen.queryByRole('dialog')).toBeNull();
-    openAndConnect();
+    openWidget();
     expect(screen.getByRole('dialog', { name: 'Live support chat' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('sends a message and shows the advisor reply', () => {
+  it('starts a guest conversation in the queue and shows the agent reply live', async () => {
     render(<ChatWidget />);
-    openAndConnect();
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Where is my order?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    expect(screen.getByText('Where is my order?')).toBeTruthy();
-    act(() => { vi.advanceTimersByTime(2000); });
-    expect(screen.getByText(/share your order number/)).toBeTruthy();
+    openWidget();
+    type('Do you ship abroad?');
+    expect(await screen.findByText('Do you ship abroad?')).toBeTruthy();
+    expect(screen.getByText('Waiting for an advisor to join…')).toBeTruthy();
+
+    const conversation = await newestConversation();
+    expect(conversation.status).toBe('waiting');
+    expect(conversation.customer).toBeNull();
+    expect(conversation.context).toBeNull();
+
+    await act(async () => {
+      await claimConversation(conversation.id, { id: 4, name: 'Joey Support' });
+      await sendChatMessage(conversation.id, 'agent', { text: 'Yes, worldwide!' });
+    });
+    expect(screen.getByText('Joey Support joined the chat')).toBeTruthy();
+    expect(screen.getByText('Yes, worldwide!')).toBeTruthy();
+    expect(screen.getByText('Support Advisor · Online')).toBeTruthy();
   });
 
-  it('keeps the conversation after a reload', () => {
+  it('links the profile, cart, wishlist and orders of a logged-in customer', async () => {
+    auth.user = ross;
+    render(<ChatWidget />);
+    openWidget();
+    fireEvent.click(screen.getByRole('button', { name: 'Where is my order?' }));
+    await screen.findByText('Where is my order?');
+    const { customer, context } = await newestConversation();
+    expect(customer).toMatchObject({ id: 1, name: 'Ross Customer', email: 'customer@demo.com' });
+    expect(context.cart).toEqual([{ productId: 7, name: 'Oud Royale', quantity: 2, price: 4200 }]);
+    expect(context.wishlist).toEqual([{ id: 3, name: 'Velours de Rose', price: 2890 }]);
+    expect(context.orders[0].id).toBe(55);
+  });
+
+  it('keeps the conversation after a reload', async () => {
     const { unmount } = render(<ChatWidget />);
-    openAndConnect();
-    fireEvent.click(screen.getByRole('button', { name: 'Recommend me a scent' }));
+    openWidget();
+    type('Hello there');
+    await screen.findByText('Hello there');
     unmount();
     render(<ChatWidget />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open live chat' }));
-    expect(screen.getByText('Recommend me a scent')).toBeTruthy();
+    openWidget();
+    expect(await screen.findByText('Hello there')).toBeTruthy();
+  });
+
+  it('lets the customer end the chat and start a new one', async () => {
+    render(<ChatWidget />);
+    openWidget();
+    type('Quick question');
+    await screen.findByText('Quick question');
+    fireEvent.click(screen.getByRole('button', { name: 'End chat' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a new chat' }));
+    expect(screen.queryByText('Quick question')).toBeNull();
+    expect(screen.getByLabelText('Message')).toBeTruthy();
   });
 
   it('is hidden for staff roles', () => {
-    auth.user = { name: 'Sam Support', role: 'support_agent' };
+    auth.user = joey;
     render(<ChatWidget />);
     expect(screen.queryByRole('button', { name: 'Open live chat' })).toBeNull();
   });
