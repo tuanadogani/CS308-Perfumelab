@@ -16,8 +16,8 @@
 .chat-panel__agent { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .chat-panel__avatar { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: var(--ink); font-size: .8rem; font-weight: 800; letter-spacing: .06em; }
 .chat-panel__dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border: 2px solid var(--ink); border-radius: 50%; background: #9a9a9a; }
-.chat-panel__dot--connected { background: #2fbf5b; }
-.chat-panel__dot--connecting { animation: chat-blink 1s infinite; }
+.chat-panel__dot--active, .chat-panel__dot--new { background: #2fbf5b; }
+.chat-panel__dot--waiting { background: #e0a526; animation: chat-blink 1.2s infinite; }
 @keyframes chat-blink { 50% { opacity: .3; } }
 .chat-panel__title { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .02em; }
 .chat-panel__status { margin: 0; font-size: .75rem; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -64,7 +64,8 @@
 
 /* Composer */
 .chat-panel__foot { padding: 10px 12px 12px; border-top: 1px solid var(--line); background: #fff; }
-.chat-panel__error { margin: 0 4px 8px; font-size: .78rem; color: var(--danger); }
+.chat-composer__error { margin: 0 4px 8px; font-size: .78rem; color: var(--danger); }
+.chat-system { align-self: center; margin: 4px 0; padding: 4px 12px; border-radius: 999px; background: #efefef; color: var(--ink-soft); font-size: .72rem; text-align: center; }
 .chat-pending { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--surface); font-size: .78rem; }
 .chat-pending__name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-pending__size { color: var(--ink-soft); }
@@ -89,5 +90,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-panel, .chat-msg, .chat-typing span, .chat-panel__dot--connecting { animation: none; }
+  .chat-panel, .chat-msg, .chat-typing span, .chat-panel__dot--waiting { animation: none; }
 }

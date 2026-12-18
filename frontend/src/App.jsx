@@ -19,6 +19,7 @@ import NotificationsPage from './pages/NotificationsPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import SalesDashboard from './pages/admin/SalesDashboard';
 import ProductManagerDashboard from './pages/admin/ProductManagerDashboard';
+import SupportDashboard from './pages/admin/SupportDashboard';
 import { NotFoundPage, UnauthorizedPage } from './pages/StatusPages';
 
 export default function App() {
@@ -61,6 +62,11 @@ export default function App() {
         {/* Product manager only */}
         <Route element={<ProtectedRoute roles={[ROLES.PRODUCT_MANAGER]} />}>
           <Route path="/admin/products" element={<ProductManagerDashboard />} />
+        </Route>
+
+        {/* Support agent only (Requirement 13: live chat queue) */}
+        <Route element={<ProtectedRoute roles={[ROLES.SUPPORT_AGENT]} />}>
+          <Route path="/admin/support" element={<SupportDashboard />} />
         </Route>
 
         <Route path="/unauthorized" element={<UnauthorizedPage />} />

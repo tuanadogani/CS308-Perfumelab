@@ -1,10 +1,19 @@
-// Live support chat (Requirement 13).
-// The backend (Django Channels + WebSocket) is not ready yet, so this file simulates an agent.
-// When it is ready, only openChatConnection() needs to change: keep the same returned shape
-// ({ send, close }) and call onMessage / onTyping / onStatus when the socket receives events.
+import { chatServer } from '../mocks/chatServer';
+
+// Live support chat (Requirement 13), used by the customer widget and the support agent screen.
+// The backend (Django Channels + WebSocket) is not ready yet, so every call goes to
+// mocks/chatServer.js, which shares conversations between browser tabs in real time.
+// When the backend is ready, only this file changes: keep the same function names and shapes.
+//
+// Conversation: { id, status: 'waiting' | 'active' | 'closed', createdAt, updatedAt,
+//   agent: { id, name } | null, customer: { id, name, email, taxId, homeAddress } | null,
+//   guestLabel, context: { cart, wishlist, orders } | null, messages: [Message] }
+// Message: { id, from: 'customer' | 'agent' | 'system', text, attachment?, sentAt }
+// Attachment: { name, type, size, url? }
 
 export const MAX_ATTACHMENT_MB = 10;
 export const ALLOWED_ATTACHMENT_TYPES = ['application/pdf', 'image/', 'video/'];
+const INLINE_LIMIT = 2 * 1024 * 1024; // the mock keeps files up to 2 MB so the other tab can open them
 
 /** Returns an error message, or null when the file can be sent. */
 export function validateAttachment(file) {
@@ -17,56 +26,32 @@ export function validateAttachment(file) {
   return null;
 }
 
-const MOCK_AGENT = { name: 'Elif', role: 'Fragrance Advisor' };
-
-function mockReply(text, hasFile) {
-  const t = text.toLowerCase();
-  if (hasFile && !text) return 'Thank you, I received your file. Let me take a look.';
-  if (/order|track|deliver|shipping|kargo|sipariş/.test(t)) {
-    return 'I can help with that. Could you share your order number? You can also see every order on the Orders page.';
-  }
-  if (/return|refund|iade/.test(t)) {
-    return 'Returns are accepted within 30 days of delivery. Open Orders, choose the item and press "Request refund".';
-  }
-  if (/fresh|citrus|summer|vanilla|amber|oud|warm/.test(t)) {
-    return 'Lovely choice. Open the Collection and filter by notes: I would start with the bestsellers there.';
-  }
-  if (/recommend|suggest|scent|perfume|öneri/.test(t)) {
-    return 'With pleasure. Do you prefer fresh and citrus notes, or warmer ones like vanilla, amber and oud?';
-  }
-  return 'Thank you for your message. Let me check this for you.';
+/** Turns a picked File into an attachment that can be sent. */
+export function readAttachment(file) {
+  const meta = { name: file.name, type: file.type, size: file.size };
+  if (file.size > INLINE_LIMIT) return Promise.resolve(meta);
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ ...meta, url: reader.result });
+    reader.onerror = () => resolve(meta);
+    reader.readAsDataURL(file);
+  });
 }
 
-/**
- * Opens a chat connection.
- * @param {{ onMessage: (m) => void, onTyping: (isTyping: boolean) => void, onStatus: (s) => void }} handlers
- */
-export function openChatConnection({ onMessage, onTyping, onStatus }) {
-  const timers = new Set();
-  const later = (fn, ms) => {
-    const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
-    timers.add(id);
-  };
+/** Calls fn whenever any conversation changes (here or in another tab). Returns unsubscribe. */
+export const subscribeToChats = (fn) => chatServer.subscribe(fn);
 
-  onStatus({ state: 'connecting' });
-  later(() => onStatus({ state: 'connected', agent: MOCK_AGENT }), 900);
+// Customer side
+export const startConversation = async ({ customer = null, guestLabel = null, context = null }) =>
+  chatServer.start({ customer, guestLabel, context });
+export const getConversation = async (id) => chatServer.get(id);
+export const updateChatContext = async (id, context) => chatServer.updateContext(id, context);
 
-  return {
-    send({ text, attachment }) {
-      later(() => onTyping(true), 500);
-      later(() => {
-        onTyping(false);
-        onMessage({
-          id: crypto.randomUUID(),
-          from: 'agent',
-          text: mockReply(text, !!attachment),
-          sentAt: new Date().toISOString(),
-        });
-      }, 1800);
-    },
-    close() {
-      timers.forEach(clearTimeout);
-      timers.clear();
-    },
-  };
-}
+// Both sides
+export const sendChatMessage = async (id, from, { text = '', attachment = null }) =>
+  chatServer.send(id, from, { text, attachment });
+export const closeConversation = async (id, by) => chatServer.close(id, by);
+
+// Support agent side
+export const listConversations = async () => chatServer.list();
+export const claimConversation = async (id, agent) => chatServer.claim(id, agent);

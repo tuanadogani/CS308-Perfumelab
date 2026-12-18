@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { STAFF_ROLES } from '../../constants/roles';
-import { openChatConnection, validateAttachment, MAX_ATTACHMENT_MB } from '../../api/chatApi';
+import { useCart } from '../../context/CartContext';
+import { useWishlist } from '../../context/WishlistContext';
+import { ROLES, STAFF_ROLES } from '../../constants/roles';
+import { getOrders } from '../../api/ordersApi';
+import {
+  startConversation, getConversation, sendChatMessage, closeConversation,
+  updateChatContext, subscribeToChats,
+} from '../../api/chatApi';
+import { ChatMessage, CloseIcon } from './ChatMessage';
+import ChatComposer from './ChatComposer';
 import './ChatWidget.css';
 
-// Live support chat (Requirement 13): a launcher in the bottom-right corner that opens a
-// chat panel. Guests and customers can use it; the history survives a page reload.
+// Live support chat (Requirement 13): a launcher in the bottom-right corner of every page.
+// Guests and customers can start a chat; a support agent claims it from /admin/support.
+// For a logged-in customer the profile, cart, wishlist and orders are linked to the chat.
 
-const STORAGE_KEY = 'ml_chat';
+const CONVERSATION_KEY = 'ml_chat_id';
+const SEEN_KEY = 'ml_chat_seen';
 const QUICK_REPLIES = ['Where is my order?', 'I want to return an item', 'Recommend me a scent'];
-
-const loadHistory = () => {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? []; } catch { return []; }
-};
-
-const formatTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 function ChatIcon() {
   return (
@@ -26,73 +29,48 @@ function ChatIcon() {
   );
 }
 
-function CloseIcon({ size = 22 }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-  );
-}
-
-function Attachment({ file }) {
-  const isImage = file.type.startsWith('image/');
-  const isVideo = file.type.startsWith('video/');
-  if (file.url && isImage) return <img className="chat-msg__image" src={file.url} alt={file.name} />;
-  if (file.url && isVideo) return <video className="chat-msg__image" src={file.url} controls />;
-  return (
-    <a className="chat-msg__file" href={file.url} target="_blank" rel="noreferrer" download={file.name}>
-      <span className="chat-msg__file-icon" aria-hidden="true">{isImage ? 'IMG' : isVideo ? 'VID' : 'PDF'}</span>
-      <span className="chat-msg__file-meta">
-        <strong>{file.name}</strong>
-        <span>{formatSize(file.size)}</span>
-      </span>
-    </a>
-  );
-}
+const STATUS_TEXT = {
+  new: 'We usually reply within a few minutes',
+  waiting: 'Waiting for an advisor to join…',
+  closed: 'This chat has ended',
+};
 
 export default function ChatWidget() {
   const { user } = useAuth();
+  const cart = useCart();
+  const wishlist = useWishlist();
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState(loadHistory);
-  const [draft, setDraft] = useState('');
-  const [attachment, setAttachment] = useState(null);
-  const [error, setError] = useState('');
-  const [status, setStatus] = useState({ state: 'idle' });
-  const [typing, setTyping] = useState(false);
-  const [unread, setUnread] = useState(0);
-
-  const connection = useRef(null);
-  const openRef = useRef(open);
+  const [conversationId, setConversationId] = useState(() => localStorage.getItem(CONVERSATION_KEY));
+  const [conversation, setConversation] = useState(null);
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem(SEEN_KEY)) || 0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
-  const fileRef = useRef(null);
 
-  openRef.current = open;
+  const isCustomer = user?.role === ROLES.CUSTOMER;
 
-  // Keep the conversation after a reload; attachment preview URLs only live in this tab.
+  // Follow the conversation live (changes from the agent's tab arrive here too).
   useEffect(() => {
-    const stored = messages.map(({ attachment: a, ...m }) => (a ? { ...m, attachment: { ...a, url: undefined } } : m));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-  }, [messages]);
-
-  // Connect the first time the panel is opened.
-  useEffect(() => {
-    if (!open || connection.current) return;
-    connection.current = openChatConnection({
-      onStatus: setStatus,
-      onTyping: setTyping,
-      onMessage: (m) => {
-        setMessages((list) => [...list, m]);
-        if (!openRef.current) setUnread((n) => n + 1);
-      },
+    if (!conversationId) { setConversation(null); return undefined; }
+    const refresh = () => getConversation(conversationId).then((c) => {
+      if (c) setConversation(c);
+      else { localStorage.removeItem(CONVERSATION_KEY); setConversationId(null); }
     });
-  }, [open]);
+    refresh();
+    return subscribeToChats(refresh);
+  }, [conversationId]);
 
-  useEffect(() => () => connection.current?.close(), []);
+  const messages = conversation?.messages ?? [];
+  const fromAgent = messages.filter((m) => m.from !== 'customer').length;
+  const unread = open ? 0 : Math.max(0, fromAgent - seen);
 
   useEffect(() => {
     if (!open) return;
-    setUnread(0);
+    setSeen(fromAgent);
+    localStorage.setItem(SEEN_KEY, String(fromAgent));
+  }, [open, fromAgent]);
+
+  useEffect(() => {
+    if (!open) return undefined;
     inputRef.current?.focus();
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onKey);
@@ -102,50 +80,56 @@ export default function ChatWidget() {
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, typing, open]);
+  }, [messages.length, open]);
 
-  // Staff have their own support dashboard; the widget is for guests and customers.
+  // Staff have their own support screen; the widget is for guests and customers.
   if (user && STAFF_ROLES.includes(user.role)) return null;
 
-  const connected = status.state === 'connected';
-
-  const send = (text = draft) => {
-    const body = text.trim();
-    if ((!body && !attachment) || !connected) return;
-    const message = {
-      id: crypto.randomUUID(),
-      from: 'me',
-      text: body,
-      sentAt: new Date().toISOString(),
-      ...(attachment && { attachment }),
+  /** What the agent sees next to the chat: only for a logged-in customer. */
+  const buildContext = async () => {
+    if (!isCustomer) return null;
+    const orders = await getOrders().catch(() => []);
+    return {
+      cart: (cart?.items ?? []).map(({ productId, name, quantity, price }) => ({ productId, name, quantity, price })),
+      wishlist: (wishlist?.items ?? []).map(({ id, name, price }) => ({ id, name, price })),
+      orders,
     };
-    setMessages((list) => [...list, message]);
-    connection.current.send({ text: body, attachment });
-    setDraft('');
-    setAttachment(null);
-    setError('');
-    inputRef.current?.focus();
   };
 
-  const pickFile = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const problem = validateAttachment(file);
-    if (problem) { setError(problem); return; }
-    setError('');
-    setAttachment({ name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) });
+  // Errors are shown by the composer.
+  const send = async ({ text, attachment = null }) => {
+    let id = conversation?.status === 'closed' ? null : conversationId;
+    const context = await buildContext();
+    if (!id) {
+      const started = await startConversation({
+        customer: isCustomer
+          ? { id: user.id, name: user.name, email: user.email, taxId: user.taxId, homeAddress: user.homeAddress }
+          : null,
+        guestLabel: isCustomer ? null : `Guest ${Math.floor(1000 + Math.random() * 9000)}`,
+        context,
+      });
+      id = started.id;
+      localStorage.setItem(CONVERSATION_KEY, id);
+      setConversationId(id);
+    } else if (context) {
+      await updateChatContext(id, context);
+    }
+    setConversation(await sendChatMessage(id, 'customer', { text, attachment }));
   };
 
-  const endChat = () => {
-    connection.current?.close();
-    connection.current = null;
-    setMessages([]);
-    setTyping(false);
-    setStatus({ state: 'idle' });
-    setOpen(false);
+  const endChat = async () => {
+    if (conversation && conversation.status !== 'closed') await closeConversation(conversation.id, 'customer');
   };
 
+  const newChat = () => {
+    localStorage.removeItem(CONVERSATION_KEY);
+    localStorage.removeItem(SEEN_KEY);
+    setSeen(0);
+    setConversationId(null);
+  };
+
+  const status = conversation?.status ?? 'new';
+  const agent = status === 'active' ? conversation.agent : null;
   const firstName = user?.name?.split(' ')[0];
 
   return (
@@ -155,18 +139,16 @@ export default function ChatWidget() {
           <header className="chat-panel__head">
             <div className="chat-panel__agent">
               <span className="chat-panel__avatar" aria-hidden="true">
-                {connected ? status.agent.name[0] : 'ML'}
-                <span className={`chat-panel__dot chat-panel__dot--${status.state}`} />
+                {agent ? agent.name[0] : 'ML'}
+                <span className={`chat-panel__dot chat-panel__dot--${status}`} />
               </span>
               <div>
-                <p className="chat-panel__title">{connected ? status.agent.name : 'Maison Lumière'}</p>
-                <p className="chat-panel__status">
-                  {connected ? `${status.agent.role} · Online` : 'Connecting you to an advisor…'}
-                </p>
+                <p className="chat-panel__title">{agent ? agent.name : 'Maison Lumière Support'}</p>
+                <p className="chat-panel__status">{agent ? 'Support Advisor · Online' : STATUS_TEXT[status]}</p>
               </div>
             </div>
             <div className="chat-panel__tools">
-              {messages.length > 0 && (
+              {(status === 'waiting' || status === 'active') && (
                 <button type="button" className="chat-panel__end" onClick={endChat}>End chat</button>
               )}
               <button type="button" className="chat-panel__icon-btn" onClick={() => setOpen(false)} aria-label="Minimize chat">
@@ -179,77 +161,34 @@ export default function ChatWidget() {
             <div className="chat-intro">
               <p className="chat-intro__eyebrow">Live Support</p>
               <p className="chat-intro__title">{firstName ? `Hello, ${firstName}.` : 'Hello.'} How can we help?</p>
-              <p className="chat-intro__text">Ask about orders, returns or finding your signature scent. We usually reply within a minute.</p>
+              <p className="chat-intro__text">
+                Ask about orders, returns or finding your signature scent.
+                {isCustomer && ' Your orders and cart are shared with the advisor so you do not need to repeat them.'}
+              </p>
             </div>
 
-            {messages.map((m) => (
-              <div key={m.id} className={`chat-msg chat-msg--${m.from}`}>
-                <div className="chat-msg__bubble">
-                  {m.attachment && <Attachment file={m.attachment} />}
-                  {m.text && <p>{m.text}</p>}
-                </div>
-                <time className="chat-msg__time" dateTime={m.sentAt}>{formatTime(m.sentAt)}</time>
-              </div>
-            ))}
+            {messages.map((m) => <ChatMessage key={m.id} message={m} mine={m.from === 'customer'} />)}
 
-            {typing && (
-              <div className="chat-msg chat-msg--agent" aria-label="Advisor is typing">
-                <div className="chat-msg__bubble chat-typing"><span /><span /><span /></div>
-              </div>
+            {status === 'waiting' && messages.length > 0 && (
+              <p className="chat-system">Thanks! An advisor will join this chat shortly.</p>
             )}
 
-            {messages.length === 0 && connected && (
+            {status === 'new' && (
               <div className="chat-quick">
                 {QUICK_REPLIES.map((q) => (
-                  <button key={q} type="button" className="chat-quick__btn" onClick={() => send(q)}>{q}</button>
+                  <button key={q} type="button" className="chat-quick__btn" onClick={() => send({ text: q }).catch(() => {})}>{q}</button>
                 ))}
               </div>
             )}
           </div>
 
-          <form className="chat-panel__foot" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            {error && <p className="chat-panel__error" role="alert">{error}</p>}
-            {attachment && (
-              <div className="chat-pending">
-                <span className="chat-pending__name">{attachment.name}</span>
-                <span className="chat-pending__size">{formatSize(attachment.size)}</span>
-                <button type="button" className="chat-pending__remove" onClick={() => setAttachment(null)} aria-label="Remove attachment">
-                  <CloseIcon size={14} />
-                </button>
-              </div>
+          <div className="chat-panel__foot">
+            {status === 'closed' ? (
+              <button type="button" className="btn btn-dark btn-block" onClick={newChat}>Start a new chat</button>
+            ) : (
+              <ChatComposer ref={inputRef} onSend={send} />
             )}
-            <div className="chat-compose">
-              <button
-                type="button"
-                className="chat-compose__attach"
-                onClick={() => fileRef.current?.click()}
-                disabled={!connected}
-                aria-label="Attach a file"
-                title={`PDF, image or video, up to ${MAX_ATTACHMENT_MB} MB`}
-              >
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />
-                </svg>
-              </button>
-              <input ref={fileRef} type="file" accept="application/pdf,image/*,video/*" hidden onChange={pickFile} />
-              <textarea
-                ref={inputRef}
-                className="chat-compose__input"
-                rows={1}
-                placeholder={connected ? 'Write a message…' : 'Connecting…'}
-                value={draft}
-                disabled={!connected}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-                aria-label="Message"
-              />
-              <button type="submit" className="chat-compose__send" disabled={!connected || (!draft.trim() && !attachment)} aria-label="Send message">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </button>
-            </div>
-          </form>
+          </div>
         </section>
       )}
 
