@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ChatWidget from '../components/chat/ChatWidget';
+import SupportDashboard from '../pages/admin/SupportDashboard';
 import { validateAttachment, MAX_ATTACHMENT_MB, claimConversation, sendChatMessage, listConversations } from '../api/chatApi';
+import { chatServer } from '../mocks/chatServer';
 
-// Live support chat (Requirement 13): the customer widget on every page.
+// Live support chat (Requirement 13): the customer widget on every page and the support
+// agent inbox (queue, claim, reply, close, customer details).
 
 const auth = vi.hoisted(() => ({ user: null }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: auth.user }) }));
@@ -102,6 +105,54 @@ describe('ChatWidget (customer side)', () => {
     auth.user = joey;
     render(<ChatWidget />);
     expect(screen.queryByRole('button', { name: 'Open live chat' })).toBeNull();
+  });
+});
+
+describe('SupportDashboard (agent side)', () => {
+  const queue = () => screen.getByRole('complementary', { name: 'Conversations' });
+
+  it('lists waiting chats oldest first and shows guest vs customer', async () => {
+    auth.user = joey;
+    render(<SupportDashboard />);
+    const items = await within(queue()).findAllByRole('button', { name: /Ross Customer|Guest 4821/ });
+    expect(items.map((b) => b.textContent)).toEqual([expect.stringContaining('Ross Customer'), expect.stringContaining('Guest 4821')]);
+    expect(screen.getByText(/2 customers are waiting/)).toBeTruthy();
+  });
+
+  it('shows the customer details: profile, orders with delivery status, cart and wishlist', async () => {
+    auth.user = joey;
+    render(<SupportDashboard />);
+    fireEvent.click(await within(queue()).findByRole('button', { name: /Ross Customer/ }));
+    const info = screen.getByRole('complementary', { name: 'Customer details' });
+    expect(within(info).getByText('customer@demo.com')).toBeTruthy();
+    expect(within(info).getByText('#1042')).toBeTruthy();
+    expect(within(info).getByText('In transit')).toBeTruthy();
+    expect(within(info).getByText('1× Velours de Rose')).toBeTruthy();
+    expect(within(info).getByText('Cèdre Blanc')).toBeTruthy();
+  });
+
+  it('claims a chat, replies and closes it', async () => {
+    auth.user = joey;
+    render(<SupportDashboard />);
+    await within(queue()).findByRole('button', { name: /Guest 4821/ });
+    const claimButtons = within(queue()).getAllByRole('button', { name: 'Claim' });
+    fireEvent.click(claimButtons[1]);
+
+    expect(await screen.findByText('Joey Support joined the chat')).toBeTruthy();
+    expect(within(info()).getByText(/not logged in/)).toBeTruthy();
+    type('Yes, 2-3 business days to Izmir.');
+    await waitFor(() => expect(chatServer.get('demo-guest').messages.at(-1).text).toBe('Yes, 2-3 business days to Izmir.'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+    await waitFor(() => expect(chatServer.get('demo-guest').status).toBe('closed'));
+    expect(screen.getByText(/This chat is closed/)).toBeTruthy();
+
+    function info() { return screen.getByRole('complementary', { name: 'Customer details' }); }
+  });
+
+  it('does not let a second agent take a chat that is already claimed', async () => {
+    await claimConversation('demo-ross', { id: 99, name: 'Other Agent' });
+    await expect(claimConversation('demo-ross', { id: 4, name: 'Joey Support' })).rejects.toThrow(/already took/);
   });
 });
 
