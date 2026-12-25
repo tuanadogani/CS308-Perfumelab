@@ -1,20 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useCart } from '../../context/CartContext';
-import { useWishlist } from '../../context/WishlistContext';
 import { ROLES, STAFF_ROLES } from '../../constants/roles';
-import { getOrders } from '../../api/ordersApi';
-import {
-  startConversation, getConversation, sendChatMessage, closeConversation,
-  updateChatContext, subscribeToChats,
-} from '../../api/chatApi';
+import { startConversation, closeConversation, savedConversationId, forgetConversation, SEEN_KEY } from '../../api/chatApi';
+import { useConversation } from './useConversation';
 import { ChatMessage, CloseIcon } from './ChatMessage';
 import ChatComposer from './ChatComposer';
 import './ChatWidget.css';
 
 // Live support chat (Requirement 13): a launcher in the bottom-right corner of every page.
 // Guests and customers can start a chat; a support agent claims it from /admin/support.
-// For a logged-in customer the profile, cart, wishlist and orders are linked to the chat.
+// For a logged-in customer the server links the profile, cart, wishlist and orders to the chat.
 
 const QUICK_REPLIES = ['Where is my order?', 'I want to return an item', 'Recommend me a scent'];
 
@@ -33,38 +28,33 @@ const STATUS_TEXT = {
   closed: 'This chat has ended',
 };
 
+/** A login or logout starts with a fresh widget, so one person never sees another's chat. */
 export default function ChatWidget() {
   const { user } = useAuth();
-  const owner = user?.id ?? 'guest';
-  return <ChatSession key={owner} user={user} owner={owner} />;
+  return <Widget key={user?.id ?? 'guest'} user={user} />;
 }
 
-function ChatSession({ user, owner }) {
-  const conversationKey = 'ml_chat_id:' + owner;
-  const seenKey = 'ml_chat_seen:' + owner;
+function Widget({ user }) {
+  const [open, setOpen] = useState(false);
+  const [conversationId, setConversationId] = useState(savedConversationId);
+  const [seen, setSeen] = useState(() => Number(sessionStorage.getItem(SEEN_KEY)) || 0);
   const [busy, setBusy] = useState(false);
   const [quickError, setQuickError] = useState('');
-  const cart = useCart();
-  const wishlist = useWishlist();
-  const [open, setOpen] = useState(false);
-  const [conversationId, setConversationId] = useState(() => sessionStorage.getItem(conversationKey));
-  const [conversation, setConversation] = useState(null);
-  const [seen, setSeen] = useState(() => Number(sessionStorage.getItem(seenKey)) || 0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
 
   const isCustomer = user?.role === ROLES.CUSTOMER;
+  const isStaff = !!user && STAFF_ROLES.includes(user.role);
 
-  // Follow the conversation live (changes from the agent's tab arrive here too).
-  useEffect(() => {
-    if (!conversationId) { setConversation(null); return undefined; }
-    const refresh = () => getConversation(conversationId).then((c) => {
-      if (c) setConversation(c);
-      else { sessionStorage.removeItem(conversationKey); setConversationId(null); }
-    });
-    refresh();
-    return subscribeToChats(refresh);
-  }, [conversationId]);
+  const reset = () => {
+    forgetConversation();
+    setSeen(0);
+    setConversationId(null);
+  };
+
+  const { conversation, setConversation, send: sendToChat } = useConversation(isStaff ? null : conversationId, {
+    from: 'customer', onDenied: reset,
+  });
 
   const messages = conversation?.messages ?? [];
   const fromAgent = messages.filter((m) => m.from !== 'customer').length;
@@ -73,7 +63,7 @@ function ChatSession({ user, owner }) {
   useEffect(() => {
     if (!open) return;
     setSeen(fromAgent);
-    sessionStorage.setItem(seenKey, String(fromAgent));
+    sessionStorage.setItem(SEEN_KEY, String(fromAgent));
   }, [open, fromAgent]);
 
   useEffect(() => {
@@ -90,38 +80,19 @@ function ChatSession({ user, owner }) {
   }, [messages.length, open]);
 
   // Staff have their own support screen; the widget is for guests and customers.
-  if (user && STAFF_ROLES.includes(user.role)) return null;
-
-  /** What the agent sees next to the chat: only for a logged-in customer. */
-  const buildContext = async () => {
-    if (!isCustomer) return null;
-    const orders = await getOrders().catch(() => []);
-    return {
-      cart: (cart?.items ?? []).map(({ productId, name, quantity, price }) => ({ productId, name, quantity, price })),
-      wishlist: (wishlist?.items ?? []).map(({ id, name, price }) => ({ id, name, price })),
-      orders,
-    };
-  };
+  if (isStaff) return null;
 
   // Errors are shown by the composer.
-  const sendMessage = async ({ text, attachment = null }) => {
-    let id = conversation?.status === 'closed' ? null : conversationId;
-    const context = await buildContext();
-    if (!id) {
-      const started = await startConversation({
-        customer: isCustomer
-          ? { id: user.id, name: user.name, email: user.email, taxId: user.taxId, homeAddress: user.homeAddress }
-          : null,
-        guestLabel: isCustomer ? null : `Guest ${Math.floor(1000 + Math.random() * 9000)}`,
-        context,
-      });
-      id = started.id;
-      sessionStorage.setItem(conversationKey, id);
-      setConversationId(id);
-    } else if (context) {
-      await updateChatContext(id, context);
+  const sendMessage = async (payload) => {
+    if (conversationId) return sendToChat(payload);
+    const customer = isCustomer
+      ? { id: user.id, name: user.name, email: user.email, homeAddress: user.homeAddress } : null;
+    try {
+      await startConversation({ ...payload, customer });
+    } finally {
+      setConversationId(savedConversationId()); // also when the chat opened but its file was refused
     }
-    setConversation(await sendChatMessage(id, 'customer', { text, attachment }));
+    return undefined;
   };
 
   const send = async (payload) => {
@@ -134,17 +105,7 @@ function ChatSession({ user, owner }) {
     }
   };
 
-  const endChat = async () => {
-    if (conversation && conversation.status !== 'closed') await closeConversation(conversation.id, 'customer');
-  };
-
-  const newChat = () => {
-    sessionStorage.removeItem(conversationKey);
-    sessionStorage.removeItem(seenKey);
-    sessionStorage.removeItem('ml_chat_token:' + conversationId);
-    setSeen(0);
-    setConversationId(null);
-  };
+  const endChat = () => closeConversation(conversation.id, 'customer').then(setConversation, () => {});
 
   const status = conversation?.status ?? 'new';
   const agent = status === 'active' ? conversation.agent : null;
@@ -185,14 +146,14 @@ function ChatSession({ user, owner }) {
               </p>
             </div>
 
-            {messages.map((m) => <ChatMessage key={m.id} message={m} mine={m.from === 'customer'} />)}
+            {messages.map((m) => <ChatMessage key={m.id} message={m} mine={m.from === 'customer'} conversationId={conversation.id} />)}
 
             {status === 'waiting' && messages.length > 0 && (
               <p className="chat-system">Thanks! An advisor will join this chat shortly.</p>
             )}
 
-            {quickError && <p role="alert">{quickError}</p>}
-            {status === 'new' && (
+            {quickError && <p className="form-error" role="alert">{quickError}</p>}
+            {messages.length === 0 && status !== 'closed' && (
               <div className="chat-quick">
                 {QUICK_REPLIES.map((q) => (
                   <button key={q} type="button" className="chat-quick__btn" disabled={busy} onClick={() => send({ text: q }).catch((err) => setQuickError(err.message))}>{q}</button>
@@ -203,7 +164,7 @@ function ChatSession({ user, owner }) {
 
           <div className="chat-panel__foot">
             {status === 'closed' ? (
-              <button type="button" className="btn btn-dark btn-block" onClick={newChat}>Start a new chat</button>
+              <button type="button" className="btn btn-dark btn-block" onClick={reset}>Start a new chat</button>
             ) : (
               <ChatComposer ref={inputRef} onSend={send} disabled={busy} />
             )}

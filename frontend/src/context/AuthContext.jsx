@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import * as authApi from '../api/authApi';
 import { setAccessToken } from '../api/client';
+import { forgetConversation, leaveGuestConversation } from '../api/chatApi';
 
 const AuthContext = createContext(null);
 const SESSION_KEY = 'ml_session';
@@ -24,6 +25,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const startSession = ({ user, accessToken, refreshToken }) => {
+    leaveGuestConversation();
     setAccessToken(accessToken);
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ user, accessToken, refreshToken }));
     setUser(user);
@@ -40,6 +42,7 @@ export function AuthProvider({ children }) {
       await authApi.logout().catch(() => {});
       setAccessToken(null);
       sessionStorage.removeItem(SESSION_KEY);
+      forgetConversation();
       setUser(null);
     },
   }), [user]);

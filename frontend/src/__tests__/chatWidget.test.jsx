@@ -1,43 +1,28 @@
 // @vitest-environment jsdom
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ChatWidget from '../components/chat/ChatWidget';
 import SupportDashboard from '../pages/admin/SupportDashboard';
-import { validateAttachment, MAX_ATTACHMENT_MB, claimConversation, sendChatMessage, listConversations } from '../api/chatApi';
+import { validateAttachment, MAX_ATTACHMENT_MB, claimConversation, listConversations } from '../api/chatApi';
 import { chatServer } from '../mocks/chatServer';
 
 // Live support chat (Requirement 13): the customer widget on every page and the support
-// agent inbox (queue, claim, reply, close, customer details).
+// agent inbox (queue, claim, reply, close, customer details). These run in mock mode;
+// chatBackend.test.jsx covers the real HTTP and WebSocket calls.
 
-const auth = vi.hoisted(() => ({ user: null }));
+const auth = vi.hoisted(() => {
+  import.meta.env.VITE_USE_MOCK = 'true';
+  return { user: null };
+});
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: auth.user }) }));
-vi.mock('../context/CartContext', () => ({
-  useCart: () => ({ items: [{ productId: 7, name: 'Oud Royale', quantity: 2, price: 4200, stock: 5 }] }),
-}));
-vi.mock('../context/WishlistContext', () => ({ useWishlist: () => ({ items: [{ id: 3, name: 'Velours de Rose', price: 2890 }] }) }));
-vi.mock('../api/ordersApi', () => ({
-  getOrders: async () => [{ id: 55, status: 'in_transit', total: '8400.00', createdAt: '2026-12-01T10:00:00Z', items: [] }],
-}));
 
 const ross = { id: 1, name: 'Ross Customer', email: 'customer@demo.com', role: 'customer' };
 const joey = { id: 4, name: 'Joey Support', email: 'support@demo.com', role: 'support_agent' };
 
-beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async (_url, options) => ({
-    ok: true, status: 201,
-    json: async () => ({
-      id: crypto.randomUUID(), status: 'waiting', messages: [], agent: null,
-      customer: auth.user, guestLabel: JSON.parse(options.body).guestLabel,
-      guestToken: auth.user ? undefined : 'secret-guest-token',
-    }),
-  })));
-});
-
 afterEach(() => {
-  vi.unstubAllGlobals();
-  sessionStorage.clear();
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
   auth.user = null;
 });
 
@@ -66,34 +51,26 @@ describe('ChatWidget (customer side)', () => {
     expect(screen.getByText('Waiting for an advisor to join…')).toBeTruthy();
 
     const conversation = await newestConversation();
-    expect(fetch).toHaveBeenCalledWith('/api/chat/conversations/', expect.objectContaining({ method: 'POST' }));
-    expect(sessionStorage.getItem('ml_chat_token:' + conversation.id)).toBe('secret-guest-token');
-    expect(localStorage.getItem('ml_chat_db')).not.toContain('secret-guest-token');
     expect(conversation.status).toBe('waiting');
     expect(conversation.customer).toBeNull();
-    expect(conversation.context).toBeNull();
 
     await act(async () => {
       await claimConversation(conversation.id, { id: 4, name: 'Joey Support' });
-      await sendChatMessage(conversation.id, 'agent', { text: 'Yes, worldwide!' });
+      chatServer.send(conversation.id, 'agent', { text: 'Yes, worldwide!' });
     });
     expect(screen.getByText('Joey Support joined the chat')).toBeTruthy();
     expect(screen.getByText('Yes, worldwide!')).toBeTruthy();
     expect(screen.getByText('Support Advisor · Online')).toBeTruthy();
   });
 
-  it('links the profile, cart, wishlist and orders of a logged-in customer', async () => {
+  it('links a logged-in customer to the chat', async () => {
     auth.user = ross;
     render(<ChatWidget />);
     openWidget();
     fireEvent.click(screen.getByRole('button', { name: 'Where is my order?' }));
     await screen.findByText('Where is my order?');
-    const { customer, context } = await newestConversation();
-    expect(fetch.mock.calls[0][1].body).toBe('{}');
+    const { customer } = await newestConversation();
     expect(customer).toMatchObject({ id: 1, name: 'Ross Customer', email: 'customer@demo.com' });
-    expect(context.cart).toEqual([{ productId: 7, name: 'Oud Royale', quantity: 2, price: 4200 }]);
-    expect(context.wishlist).toEqual([{ id: 3, name: 'Velours de Rose', price: 2890 }]);
-    expect(context.orders[0].id).toBe(55);
   });
 
   it('keeps the conversation after a reload', async () => {
@@ -141,7 +118,9 @@ describe('SupportDashboard (agent side)', () => {
     render(<SupportDashboard />);
     fireEvent.click(await within(queue()).findByRole('button', { name: /Ross Customer/ }));
     const info = screen.getByRole('complementary', { name: 'Customer details' });
-    expect(within(info).getByText('customer@demo.com')).toBeTruthy();
+    expect(within(info).queryByText('customer@demo.com')).toBeNull(); // not before the claim
+    fireEvent.click(screen.getByRole('button', { name: 'Claim chat' }));
+    expect(await within(info).findByText('customer@demo.com')).toBeTruthy();
     expect(within(info).getByText('#1042')).toBeTruthy();
     expect(within(info).getByText('In transit')).toBeTruthy();
     expect(within(info).getByText('1× Velours de Rose')).toBeTruthy();
@@ -157,6 +136,7 @@ describe('SupportDashboard (agent side)', () => {
 
     expect(await screen.findByText('Joey Support joined the chat')).toBeTruthy();
     expect(within(info()).getByText(/not logged in/)).toBeTruthy();
+    await screen.findByLabelText('Message');
     type('Yes, 2-3 business days to Izmir.');
     await waitFor(() => expect(chatServer.get('demo-guest').messages.at(-1).text).toBe('Yes, 2-3 business days to Izmir.'));
 

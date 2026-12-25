@@ -4,6 +4,13 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, ''
 
 let accessToken = null; // Kept in memory (never written to localStorage → lower XSS risk)
 export const setAccessToken = (t) => { accessToken = t; };
+export const getAccessToken = () => accessToken;
+
+/** ws:// address on the same server as the API (through the Vite proxy during development). */
+export function wsUrl(path) {
+  const { protocol, host } = new URL(BASE_URL, window.location.href);
+  return `${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}${path}`;
+}
 
 export class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -28,21 +35,27 @@ async function refreshSession() {
   }));
 }
 
+/** One refresh at a time, shared by everything that finds the access token expired. */
+export function renewSession() {
+  if (!refreshing) refreshing = refreshSession().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
 export async function request(path, { method = 'GET', body, headers = {}, retry = true } = {}) {
+  const isForm = body instanceof FormData; // file upload: the browser sets the Content-Type
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
     credentials: 'omit', // JWT authentication uses the Authorization header
     headers: {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...headers,
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401 && retry && accessToken && !path.startsWith('/auth/login')) {
     try {
-      if (!refreshing) refreshing = refreshSession().finally(() => { refreshing = null; });
-      await refreshing;
+      await renewSession();
     } catch {
       clearSession();
       throw new ApiError('Your session expired. Please log in again.', 401);
@@ -62,20 +75,19 @@ export const delay = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 // Binary downloads (e.g. invoice PDFs). Same auth + refresh flow as `request`,
 // but returns a Blob so the browser can open or save it.
-export async function requestBlob(path, { retry = true } = {}) {
+export async function requestBlob(path, { headers = {}, retry = true } = {}) {
   const res = await fetch(`${BASE_URL}${path}`, {
     credentials: 'omit',
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    headers: { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}), ...headers },
   });
   if (res.status === 401 && retry && accessToken) {
     try {
-      if (!refreshing) refreshing = refreshSession().finally(() => { refreshing = null; });
-      await refreshing;
+      await renewSession();
     } catch {
       clearSession();
       throw new ApiError('Your session expired. Please log in again.', 401);
     }
-    return requestBlob(path, { retry: false });
+    return requestBlob(path, { headers, retry: false });
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);

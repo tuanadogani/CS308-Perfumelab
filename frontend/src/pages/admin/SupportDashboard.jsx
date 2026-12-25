@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
-  listConversations, claimConversation, sendChatMessage, closeConversation, subscribeToChats,
+  listConversations, claimConversation, closeConversation, subscribeToQueue, getCustomerContext,
 } from '../../api/chatApi';
 import { ChatMessage } from '../../components/chat/ChatMessage';
 import ChatComposer from '../../components/chat/ChatComposer';
+import { useConversation } from '../../components/chat/useConversation';
 import { formatPrice } from '../../utils/format';
 import { statusLabel } from '../../utils/orders';
 import '../../components/chat/ChatWidget.css';
@@ -21,7 +22,6 @@ const QUEUES = [
 ];
 
 const displayName = (c) => c.customer?.name ?? c.guestLabel ?? 'Guest';
-const lastMessage = (c) => c.messages.filter((m) => m.from !== 'system').at(-1);
 const initials = (name) => name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
 function since(iso, now) {
@@ -33,7 +33,7 @@ function since(iso, now) {
 }
 
 function preview(c) {
-  const m = lastMessage(c);
+  const m = c.lastMessage;
   if (!m) return 'No messages yet';
   const who = m.from === 'agent' ? 'You: ' : '';
   return who + (m.text || `📎 ${m.attachment?.name ?? 'Attachment'}`);
@@ -52,10 +52,10 @@ export default function SupportDashboard() {
 
   // Live list: updates when a customer writes from another tab.
   useEffect(() => {
-    const refresh = () => listConversations().then(setConversations);
+    const refresh = () => listConversations().then(setConversations, (err) => setError(err.message));
     refresh();
     const tick = setInterval(() => setNow(Date.now()), 30000);
-    const unsubscribe = subscribeToChats(() => { refresh(); setNow(Date.now()); });
+    const unsubscribe = subscribeToQueue(() => { refresh(); setNow(Date.now()); });
     return () => { clearInterval(tick); unsubscribe(); };
   }, []);
 
@@ -65,22 +65,26 @@ export default function SupportDashboard() {
       // Oldest first, so whoever has waited longest is served first.
       waiting: conversations.filter((c) => c.status === 'waiting').sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
       mine: conversations.filter((c) => c.status === 'active' && isMine(c)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-      closed: conversations.filter((c) => c.status === 'closed').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      closed: conversations.filter((c) => c.status === 'closed' && isMine(c)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     };
   }, [conversations, agent.id]);
 
-  const selected = conversations.find((c) => c.id === selectedId) ?? null;
-  const mine = selected?.agent?.id === agent.id;
+  const listed = conversations.find((c) => c.id === selectedId) ?? null;
+  const mine = listed?.agent?.id === agent.id;
+  // Messages and customer details can only be opened by the agent who claimed the chat.
+  const { conversation, setConversation, send } = useConversation(mine ? selectedId : null, { from: 'agent' });
+  const selected = mine && conversation?.id === selectedId ? conversation : listed;
+  const messages = selected?.messages ?? (selected?.lastMessage ? [selected.lastMessage] : []);
 
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [selectedId, selected?.messages.length]);
+  }, [selectedId, messages.length]);
 
   const run = async (fn) => {
     setError('');
     try { await fn(); } catch (err) { setError(err.message); }
-    setConversations(await listConversations());
+    await listConversations().then(setConversations, (err) => setError(err.message));
   };
 
   const claim = (id) => run(async () => {
@@ -90,12 +94,7 @@ export default function SupportDashboard() {
     setTimeout(() => inputRef.current?.focus(), 0);
   });
 
-  const reply = async (payload) => {
-    await sendChatMessage(selected.id, 'agent', payload);
-    setConversations(await listConversations());
-  };
-
-  const close = () => run(() => closeConversation(selected.id, 'agent'));
+  const close = () => run(async () => setConversation(await closeConversation(selected.id, 'agent')));
 
   const items = groups[queue];
 
@@ -179,20 +178,17 @@ export default function SupportDashboard() {
                 </div>
               </header>
               <div className="support-chat__body" ref={listRef} aria-live="polite">
-                {selected.messages.map((m) => <ChatMessage key={m.id} message={m} mine={m.from === 'agent'} />)}
+                {messages.map((m) => <ChatMessage key={m.id} message={m} mine={m.from === 'agent'} conversationId={selected.id} />)}
               </div>
               <footer className="support-chat__foot">
                 {selected.status === 'waiting' && (
                   <div className="support-chat__banner">
-                    <span>Claim this chat to reply. The customer sees your name when you join.</span>
+                    <span>Claim this chat to see the full conversation and reply. The customer sees your name when you join.</span>
                     <button type="button" className="btn btn-dark" onClick={() => claim(selected.id)}>Claim chat</button>
                   </div>
                 )}
                 {selected.status === 'active' && mine && (
-                  <ChatComposer ref={inputRef} onSend={reply} placeholder={`Reply to ${displayName(selected).split(' ')[0]}…`} />
-                )}
-                {selected.status === 'active' && !mine && (
-                  <p className="support-chat__note">{selected.agent.name} is handling this chat.</p>
+                  <ChatComposer ref={inputRef} onSend={send} placeholder={`Reply to ${displayName(selected).split(' ')[0]}…`} />
                 )}
                 {selected.status === 'closed' && <p className="support-chat__note">This chat is closed. The history is kept for reference.</p>}
               </footer>
@@ -202,16 +198,32 @@ export default function SupportDashboard() {
 
         {/* Customer details */}
         <aside className="support-info" aria-label="Customer details">
-          {selected ? <CustomerContext conversation={selected} /> : <p className="muted small">Customer details appear here.</p>}
+          {selected ? <CustomerContext key={selected.id} conversation={selected} mine={mine} /> : <p className="muted small">Customer details appear here.</p>}
         </aside>
       </div>
     </div>
   );
 }
 
-function CustomerContext({ conversation }) {
-  const { customer, context } = conversation;
-  if (!customer) {
+function CustomerContext({ conversation, mine }) {
+  const [details, setDetails] = useState(null);
+  const [error, setError] = useState('');
+  const { id, customer: linked } = conversation;
+  const customerId = linked?.id;
+
+  // Loaded again when the customer writes, so the cart and order status are current.
+  const written = conversation.messages?.length ?? 0;
+  useEffect(() => {
+    if (!mine || !customerId) return undefined;
+    let active = true;
+    getCustomerContext(id).then(
+      (loaded) => { if (active) { setDetails(loaded); setError(''); } },
+      (err) => { if (active) setError(err.message); },
+    );
+    return () => { active = false; };
+  }, [id, mine, customerId, written]);
+
+  if (!linked) {
     return (
       <div className="support-info__guest">
         <p className="eyebrow">Guest</p>
@@ -219,9 +231,17 @@ function CustomerContext({ conversation }) {
       </div>
     );
   }
-  const cart = context?.cart ?? [];
-  const orders = context?.orders ?? [];
-  const wishlist = context?.wishlist ?? [];
+  if (!details) {
+    return (
+      <div className="support-info__guest">
+        <p className="eyebrow">Customer</p>
+        <h3>{linked.name}</h3>
+        {error ? <p className="form-error" role="alert">{error}</p>
+          : <p className="muted small">{mine ? 'Loading details…' : 'Claim this chat to see the profile, orders, cart and wishlist.'}</p>}
+      </div>
+    );
+  }
+  const { customer, cart, orders, wishlist } = details;
   const cartTotal = cart.reduce((sum, i) => sum + Number(i.price) * i.quantity, 0);
 
   return (

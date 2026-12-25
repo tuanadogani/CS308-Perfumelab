@@ -8,6 +8,7 @@ export default defineConfig({
     // When the backend is ready, /api requests are proxied here (avoids CORS issues)
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: true },
+      '/ws': { target: 'ws://localhost:8000', ws: true }, // live chat
     },
   },
   test: { environment: 'node' },

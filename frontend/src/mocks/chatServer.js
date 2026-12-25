@@ -1,9 +1,10 @@
-// In-browser stand-in for the live chat backend (Requirement 13) until the Django Channels
-// server exists. Conversations live in localStorage and every change is broadcast to the
+// In-browser stand-in for the live chat backend (Requirement 13), used only with
+// VITE_USE_MOCK=true. Conversations live in localStorage and every change is broadcast to the
 // other tabs, so a customer tab and a support agent tab talk to each other in real time.
 
 const DB_KEY = 'ml_chat_db';
 const CHANNEL = 'ml_chat';
+const INLINE_LIMIT = 2 * 1024 * 1024; // files up to 2 MB are kept so the other tab can open them
 const listeners = new Set();
 let channel = null;
 
@@ -133,22 +134,27 @@ export const chatServer = {
     return load().conversations.find((c) => c.id === id) ?? null;
   },
 
-  start({ customer, guestLabel, context }) {
-    return this.register({
-      id: uid(), status: 'waiting', createdAt: now(), updatedAt: now(), agent: null,
-      customer, guestLabel, context, messages: [],
-    });
-  },
-
-  register(conversation) {
+  start({ customer }) {
     const db = load();
+    const conversation = {
+      id: uid(), status: 'waiting', createdAt: now(), updatedAt: now(), agent: null,
+      customer, guestLabel: customer ? null : `Guest ${Math.floor(1000 + Math.random() * 9000)}`, context: null, messages: [],
+    };
     db.conversations.push(conversation);
     save(db);
     return conversation;
   },
 
-  updateContext(id, context) {
-    return update(id, (c) => { c.context = context; });
+  /** Turns a picked File into an attachment. */
+  readFile(file) {
+    const meta = { name: file.name, type: file.type, size: file.size };
+    if (file.size > INLINE_LIMIT) return Promise.resolve(meta);
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ ...meta, url: reader.result });
+      reader.onerror = () => resolve(meta);
+      reader.readAsDataURL(file);
+    });
   },
 
   send(id, from, { text, attachment }) {

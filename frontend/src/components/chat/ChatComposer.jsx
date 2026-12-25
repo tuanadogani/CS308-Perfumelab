@@ -1,10 +1,10 @@
 import { forwardRef, useRef, useState } from 'react';
-import { validateAttachment, readAttachment, MAX_ATTACHMENT_MB } from '../../api/chatApi';
+import { validateAttachment, ALLOWED_ATTACHMENT_TYPES, MAX_ATTACHMENT_MB } from '../../api/chatApi';
 import { CloseIcon, PaperclipIcon, SendIcon, formatSize } from './ChatMessage';
 
 /**
  * Message box with an attachment button (PDF, image, video). Used by the customer widget
- * and the support agent screen. onSend({ text, attachment }) may return a promise.
+ * and the support agent screen. onSend({ text, file }) may return a promise.
  */
 const ChatComposer = forwardRef(function ChatComposer({ onSend, disabled = false, placeholder = 'Write a message…' }, inputRef) {
   const [draft, setDraft] = useState('');
@@ -21,8 +21,7 @@ const ChatComposer = forwardRef(function ChatComposer({ onSend, disabled = false
     setSending(true);
     setError('');
     try {
-      const attachment = file ? await readAttachment(file) : null;
-      await onSend({ text: draft.trim(), attachment });
+      await onSend({ text: draft.trim(), file });
       setDraft('');
       setFile(null);
     } catch (err) {
@@ -64,7 +63,7 @@ const ChatComposer = forwardRef(function ChatComposer({ onSend, disabled = false
         >
           <PaperclipIcon />
         </button>
-        <input ref={fileRef} type="file" accept="application/pdf,image/*,video/*" hidden onChange={pickFile} data-testid="chat-file" />
+        <input ref={fileRef} type="file" accept={ALLOWED_ATTACHMENT_TYPES.join(',')} hidden onChange={pickFile} data-testid="chat-file" />
         <textarea
           ref={inputRef}
           className="chat-compose__input"
