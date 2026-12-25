@@ -5,15 +5,17 @@ import PerfumeBottle from '../components/PerfumeBottle';
 import { formatPrice } from '../utils/format';
 
 export default function CartPage() {
-  const { items, total, setQuantity, removeItem, clear } = useCart();
+  const { items, total, loading, setQuantity, removeItem, clear } = useCart();
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   const handleCheckout = () => {
-    // Requirement 4: login is required to order; the cart is kept (localStorage)
+    // Requirement 4: login is required to order; the guest cart is kept and merged into the account cart after login
     if (!isAuthenticated) return navigate('/login', { state: { from: '/cart' } });
-    alert('Checkout will be added in Sprint 2.');
+    navigate('/checkout');
   };
+
+  if (loading) return <div className="container section muted">Loading…</div>;
 
   if (!items.length) {
     return (

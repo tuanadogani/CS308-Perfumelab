@@ -1,6 +1,6 @@
 """A model field that stores its value encrypted (req 17: sensitive data protected).
 
-Used for User.tax_id. In Python the value looks normal ("12345678901"), but the
+Used for User.tax_id and User.home_address. In Python the value looks normal ("12345678901"), but the
 database only ever holds "enc:" + a Fernet token (AES encryption + a signature),
 so someone who reads the database or a backup cannot see the tax ID.
 

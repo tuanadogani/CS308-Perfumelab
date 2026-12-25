@@ -50,6 +50,11 @@ describe('filterAndSort', () => {
   it('searches by description', () => {
     expect(filterAndSort(products, { q: 'sea salt' }).map((x) => x.id)).toContain(4);
   });
+  it('matches every word across brand, name and notes', () => {
+    expect(filterAndSort(products, { q: 'maison nuit' }).map((x) => x.id)).toEqual([1]);
+    expect(filterAndSort(products, { q: 'bergamot, vanilla' }).map((x) => x.id)).toContain(1);
+    expect(filterAndSort(products, { q: 'iris zzzz' })).toEqual([]);
+  });
   it('still returns out-of-stock products in search', () => {
     expect(filterAndSort(products, { q: 'cèdre' }).some((x) => x.stock === 0)).toBe(true);
   });

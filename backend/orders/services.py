@@ -3,6 +3,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from cart.models import Cart
 from catalog.models import Product
 
 from .models import Delivery, Invoice, InvoiceCounter, Order, OrderItem, OrderStatus
@@ -28,13 +29,23 @@ def place_order(user, cart, card=None, shipping_address=None):
 
     Product rows are locked with SELECT ... FOR UPDATE in id order, so two customers buying
     the last bottle at the same time cannot both succeed and deadlocks are avoided (req 18).
+
+    The cart row is locked first: a double-clicked "Pay" sends two requests for the same cart,
+    and without this both read the lines before either deleted them -> two orders, two charges.
+    The second request now waits, then finds the cart empty.
     """
+    # Serialize checkout of the same cart before reading its contents. Product
+    # locks alone prevent overselling, but not two charges for the same cart.
+    cart = Cart.objects.select_for_update().get(pk=cart.pk)
+    if cart.user_id != user.pk:
+        raise ValidationError("This cart does not belong to you.")
     lines = list(cart.items.select_related("product"))
     if not lines:
         raise ValidationError("Your cart is empty.")
-    address = shipping_address or user.home_address
-    if not address:
+    address = user.home_address if shipping_address is None else shipping_address
+    if not isinstance(address, str) or not address.strip():
         raise ValidationError("A delivery address is required.")
+    address = address.strip()
 
     locked = {
         p.pk: p
@@ -42,6 +53,8 @@ def place_order(user, cart, card=None, shipping_address=None):
     }
     for line in lines:
         product = locked[line.product_id]
+        if not product.is_priced:
+            raise ValidationError(f"{product.name} is not on sale yet.")
         if not product.active or product.stock < line.quantity:
             raise ValidationError(f"Not enough stock for {product.name}.")
 

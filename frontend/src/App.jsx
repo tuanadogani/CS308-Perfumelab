@@ -1,4 +1,3 @@
-import SupportDashboard from "./pages/admin/SupportDashboard";
 import { Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -13,8 +12,14 @@ import ProductDetailPage from './pages/ProductDetailPage';
 import CartPage from './pages/CartPage';
 import WishlistPage from './pages/WishlistPage';
 import ProfilePage from './pages/ProfilePage';
+import CheckoutPage from './pages/CheckoutPage';
+import InvoicePage from './pages/InvoicePage';
+import OrdersPage from './pages/OrdersPage';
+import NotificationsPage from './pages/NotificationsPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import SalesDashboard from './pages/admin/SalesDashboard';
+import ProductManagerDashboard from './pages/admin/ProductManagerDashboard';
+import SupportDashboard from './pages/admin/SupportDashboard';
 import { NotFoundPage, UnauthorizedPage } from './pages/StatusPages';
 
 export default function App() {
@@ -36,17 +41,32 @@ export default function App() {
           <Route path="/profile" element={<ProfilePage />} />
         </Route>
 
+        {/* Customers only (Requirement 3: order history; 4: checkout + on-screen invoice) */}
+        <Route element={<ProtectedRoute roles={[ROLES.CUSTOMER]} />}>
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/orders/:id/invoice" element={<InvoicePage />} />
+        </Route>
+
         {/* Staff roles only */}
         <Route element={<ProtectedRoute roles={STAFF_ROLES} />}>
           <Route path="/admin" element={<AdminDashboard />} />
         </Route>
 
-        <Route element={<ProtectedRoute roles={[ROLES.SUPPORT_AGENT]} />}>
-          <Route path="/admin/support" element={<SupportDashboard />} />
-        </Route>
         {/* Sales manager only */}
         <Route element={<ProtectedRoute roles={[ROLES.SALES_MANAGER]} />}>
           <Route path="/admin/sales" element={<SalesDashboard />} />
+        </Route>
+
+        {/* Product manager only */}
+        <Route element={<ProtectedRoute roles={[ROLES.PRODUCT_MANAGER]} />}>
+          <Route path="/admin/products" element={<ProductManagerDashboard />} />
+        </Route>
+
+        {/* Support agent only (Requirement 13: live chat queue) */}
+        <Route element={<ProtectedRoute roles={[ROLES.SUPPORT_AGENT]} />}>
+          <Route path="/admin/support" element={<SupportDashboard />} />
         </Route>
 
         <Route path="/unauthorized" element={<UnauthorizedPage />} />

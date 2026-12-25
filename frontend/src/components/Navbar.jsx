@@ -1,11 +1,14 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { STAFF_ROLES, ROLE_LABELS } from '../constants/roles';
+import { useNotifications } from '../context/NotificationsContext';
+import '../styles/notifications.css';
+import { STAFF_ROLES, ROLE_LABELS, ROLES } from '../constants/roles';
 
 export default function Navbar() {
   const { user, isAuthenticated, hasRole, logout } = useAuth();
   const { count } = useCart();
+  const { unreadCount } = useNotifications();
   const navigate = useNavigate();
 
   const handleLogout = async () => { await logout(); navigate('/'); };
@@ -18,6 +21,12 @@ export default function Navbar() {
         <nav className="navbar__links">
           <NavLink to="/" end>Home</NavLink>
           <NavLink to="/shop">Collection</NavLink>
+          {hasRole(ROLES.CUSTOMER) && <NavLink to="/orders">My Orders</NavLink>}
+          {hasRole(ROLES.CUSTOMER) && (
+            <NavLink to="/notifications" aria-label={`Notifications, ${unreadCount} unread`}>
+              Notifications {unreadCount > 0 && <span className="notification-count">{unreadCount}</span>}
+            </NavLink>
+          )}
           {hasRole(...STAFF_ROLES) && <NavLink to="/admin">Admin</NavLink>}
         </nav>
         <div className="navbar__actions">

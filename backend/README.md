@@ -4,6 +4,10 @@ Django and PostgreSQL backend. Registration, email login, JWT refresh/logout, pr
 
 ## Setup
 
+> **Team database:** we share one Supabase database that is already migrated and seeded.
+> To use it, follow [SUPABASE.md](SUPABASE.md) instead of creating a local database, and do
+> not run the seed commands below against it.
+
 Requires Python 3.13 and PostgreSQL 17. Run these commands from the `backend` folder.
 
 ```bash

@@ -49,7 +49,7 @@ export default function LoginPage() {
         <button className="btn btn-dark btn-block" disabled={loading}>
           {loading ? 'Logging in…' : 'Log In'}
         </button>
-        <p className="muted small center">Don’t have an account? <Link to="/register">Sign up</Link></p>
+        <p className="muted small center">Don’t have an account? <Link to="/register" state={location.state}>Sign up</Link></p>
 
         {USE_MOCK && (
           <div className="demo-box">

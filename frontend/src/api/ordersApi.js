@@ -11,3 +11,18 @@ export async function getOrders() {
   if (USE_MOCK) { await delay(); return []; }
   return request('/orders/');
 }
+
+export const getOrder = (orderId) => request(`/orders/${encodeURIComponent(orderId)}/`);
+
+export const cancelOrder = (orderId) =>
+  request(`/orders/${encodeURIComponent(orderId)}/cancel/`, { method: 'POST' });
+
+/**
+ * Ask to return one delivered order line (Requirement 16). Optional reason (max 2000 chars).
+ * The amount is the price paid at purchase, discount included — never the current price.
+ * Returns the refund: { id, orderItemId, reason, status: 'requested', amount, requestedAt, ... }
+ */
+export const requestRefund = (orderId, itemId, reason = '') =>
+  request(`/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}/refund/`, {
+    method: 'POST', body: { reason },
+  });

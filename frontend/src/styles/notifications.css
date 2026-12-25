@@ -1,0 +1,8 @@
+.notifications__list { list-style: none; padding: 0; display: grid; gap: 1rem; }
+.notification { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; padding: 1.5rem; border: 1px solid var(--line, #e4ddd4); border-radius: 8px; }
+.notification--unread { background: #faf6ee; border-left: 4px solid #9b7845; }
+.notification__body { min-width: 0; }
+.notification__message { margin: .75rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.notification__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; flex-shrink: 0; }
+.notification-count { display: inline-flex; justify-content: center; min-width: 1.4rem; padding: .1rem .35rem; border-radius: 1rem; background: #332a22; color: white; font-size: .75rem; }
+@media (max-width: 700px) { .notification { align-items: stretch; flex-direction: column; } }

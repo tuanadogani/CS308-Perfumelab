@@ -47,7 +47,7 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CUSTOMER)
     # Stored encrypted (accounts/fields.py); still reads as normal text in Python.
     tax_id = EncryptedTextField(blank=True, validators=[MaxLengthValidator(20)])
-    home_address = models.TextField(blank=True)
+    home_address = EncryptedTextField(blank=True)  # encrypted at rest like tax_id (req 17)
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
     objects = UserManager()

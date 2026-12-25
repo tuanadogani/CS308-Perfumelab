@@ -4,6 +4,7 @@ import PerfumeBottle from '../components/PerfumeBottle';
 import WishlistButton from '../components/WishlistButton';
 import PriceTag, { SaleBadge } from '../components/PriceTag';
 import StockBadge from '../components/StockBadge';
+import ProductReviews from '../components/ProductReviews';
 import { getProduct } from '../api/productApi';
 import { useCart } from '../context/CartContext';
 
@@ -47,7 +48,10 @@ export default function ProductDetailPage() {
             <h1 style={{ margin: 0 }}>{product.name}</h1>
             <WishlistButton product={product} large />
           </div>
-          <p className="muted">{product.gender} · {product.volumeMl} ml · ★ {product.rating}</p>
+          <p className="muted">
+            {product.gender} · {product.volumeMl} ml
+            {product.ratingCount > 0 && <> · ★ {product.rating.toFixed(1)} ({product.ratingCount})</>}
+          </p>
           <div className="detail__price">
             <PriceTag product={product} large />
             <SaleBadge product={product} className="sale-badge--inline" />
@@ -83,6 +87,14 @@ export default function ProductDetailPage() {
           </table>
         </div>
       </div>
+
+      {/* Requirement 5: approved reviews for everyone, the form only after delivery */}
+      <ProductReviews
+        productId={product.id}
+        rating={product.rating}
+        ratingCount={product.ratingCount}
+        onRated={() => getProduct(id).then(setProduct).catch(() => {})}
+      />
     </div>
   );
 }

@@ -8,7 +8,7 @@ from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from .factories import make_product
-from .models import NoteFamily, Product
+from .models import NoteFamily, Product, ProductNote
 from .selectors import search_products
 
 
@@ -67,6 +67,25 @@ class SearchTests(TestCase):
 
     def test_search_matches_description(self):
         self.assertCountEqual(self.names(q="rose"), ["Rose Velours", "Citrus Day"])
+
+    def test_search_matches_every_word_across_brand_and_name(self):
+        make_product(name="Sauvage Test", brand="Dioro", description="Fresh spicy")
+        self.assertEqual(self.names(q="dioro sauvage"), ["Sauvage Test"])
+
+    def test_search_words_separated_by_commas_must_all_match(self):
+        self.assertEqual(self.names(q="rose, oud"), ["Rose Velours"])
+        self.assertCountEqual(self.names(q="rose,"), ["Rose Velours", "Citrus Day"])
+
+    def test_search_matches_note_names(self):
+        ProductNote.objects.create(product=self.cedar, tier="base", name="Vanilla")
+        self.assertEqual(self.names(q="vanilla"), ["Cedar Noir"])
+
+    def test_search_corrects_a_small_typo(self):
+        self.assertEqual(self.names(q="cedr noir"), ["Cedar Noir"])
+        self.assertEqual(self.names(q="velour rose"), ["Rose Velours"])
+
+    def test_search_unknown_word_returns_nothing(self):
+        self.assertEqual(self.names(q="rose zzzzqq"), [])
 
     def test_out_of_stock_still_searchable(self):
         self.assertIn("Cedar Noir", self.names(q="cedar"))
@@ -321,3 +340,27 @@ class FilterOptionsApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn({"name": "Brand From Database", "count": 1}, response.json()["brands"])
         self.assertEqual(set(response.json()), {"brands", "families", "categories"})
+
+
+class UnpricedProductTests(APITestCase):
+    """A product the product manager just added stays hidden until the sales manager prices it."""
+
+    def setUp(self):
+        self.priced = make_product(price="500.00")
+        self.unpriced = make_product(price="0.00")
+
+    def test_unpriced_product_not_listed(self):
+        ids = [p["id"] for p in self.client.get("/api/products/").data]
+        self.assertIn(self.priced.pk, ids)
+        self.assertNotIn(self.unpriced.pk, ids)
+
+    def test_unpriced_product_detail_returns_404(self):
+        self.assertEqual(self.client.get(f"/api/products/{self.unpriced.pk}/").status_code, 404)
+
+    def test_unpriced_product_not_counted_in_filters(self):
+        brand = self.client.get("/api/filters/").data["brands"][0]
+        self.assertEqual(brand["count"], 1)
+
+    def test_product_appears_once_priced(self):
+        self.unpriced.set_base_price("750.00")
+        self.assertEqual(self.client.get(f"/api/products/{self.unpriced.pk}/").status_code, 200)

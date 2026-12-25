@@ -87,3 +87,41 @@ class TaxIdApiTests(APITestCase):
         user = make()
         self.client.force_authenticate(user)
         self.assertEqual(self.client.get("/api/auth/me/").json()["taxId"], TAX_ID)
+
+
+ADDRESS = "Orhanli, Tuzla 34956 Istanbul"
+
+
+def stored_address(user):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT home_address FROM accounts_user WHERE id = %s", [user.pk])
+        return cursor.fetchone()[0]
+
+
+class HomeAddressEncryptionTests(TestCase):
+    """User.home_address is encrypted at rest too (req 17)."""
+
+    def make(self, email="addr@example.com", address=ADDRESS):
+        return User.objects.create_user(email, "TestPassword!2026", home_address=address)
+
+    def test_database_holds_only_ciphertext(self):
+        raw = stored_address(self.make())
+        self.assertTrue(raw.startswith(PREFIX))
+        self.assertNotIn("Tuzla", raw)
+
+    def test_python_reads_the_real_address(self):
+        user = self.make()
+        self.assertEqual(User.objects.get(pk=user.pk).home_address, ADDRESS)
+
+    def test_blank_address_stays_blank(self):
+        self.assertEqual(stored_address(self.make(address="")), "")
+
+    def test_order_uses_the_decrypted_address(self):
+        from orders.services import place_order
+        from cart.models import Cart, CartItem
+        from catalog.factories import make_product
+
+        user = self.make()
+        cart = Cart.objects.create(user=user)
+        CartItem.objects.create(cart=cart, product=make_product(), quantity=1)
+        self.assertEqual(place_order(user, cart).shipping_address, ADDRESS)
