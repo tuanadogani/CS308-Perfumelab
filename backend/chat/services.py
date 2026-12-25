@@ -17,6 +17,10 @@ Sender = Message.Sender
 MAX_TEXT_LENGTH = 4000
 
 
+class AlreadyClaimed(Exception):
+    """Another agent took the conversation first."""
+
+
 def _lock(conversation):
     return Conversation.objects.select_for_update().get(pk=conversation.pk)
 
@@ -69,3 +73,24 @@ def send_message(conversation, side, text="", user=None):
     conversation.save(update_fields=["updated_at"])
     events.message_sent(message)
     return message
+
+
+@transaction.atomic
+def claim_conversation(conversation, agent):
+    conversation = _lock(conversation)
+    if conversation.status == Status.ACTIVE and conversation.assigned_agent_id == agent.pk:
+        return conversation  # double click
+    if conversation.status == Status.CLOSED:
+        raise ValidationError("This chat has ended.")
+    if conversation.status != Status.WAITING:
+        raise AlreadyClaimed
+    conversation.status = Status.ACTIVE
+    conversation.assigned_agent = agent
+    conversation.save(update_fields=["status", "assigned_agent", "updated_at"])
+    _system_message(conversation, f"{agent.name or 'An advisor'} joined the chat")
+    events.conversation_changed(conversation)
+    return conversation
+
+
+def _system_message(conversation, text):
+    events.message_sent(Message.objects.create(conversation=conversation, sender_role=Sender.SYSTEM, text=text))

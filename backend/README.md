@@ -283,7 +283,9 @@ agent, context and messages. Only guests receive guestToken.
 
 Base path: `/api/chat/conversations/`
 
+- `GET /` — agents: waiting chats (oldest first), then the agent's own active and closed chats.
 - `GET <id>/` — the chat with its messages, for its owner and the agent who claimed it.
+- `POST <id>/claim/` — agents; 409 when another agent already took it.
 
 WebSockets: `/ws/chat/conversations/<id>/` (messages) and `/ws/chat/queue/` (tells agents to
 reload the queue). The first message must be the login; the protocol is described in `chat/consumers.py`.

@@ -1,4 +1,7 @@
 """JSON shapes of the chat, the same over HTTP and WebSocket. Mirrored in frontend/src/api/chatApi.js."""
+from django.db.models import OuterRef, Subquery
+
+from .models import Message
 
 
 def message_payload(message):
@@ -31,3 +34,15 @@ def summary_payload(conversation):
 def conversation_payload(conversation):
     messages = conversation.messages.select_related("attachment")
     return {**summary_payload(conversation), "messages": [message_payload(m) for m in messages]}
+
+
+def list_payload(conversations):
+    """Summaries plus the last message as a preview; two queries however long the list is."""
+    last = Message.objects.filter(conversation=OuterRef("pk")).exclude(sender_role=Message.Sender.SYSTEM).order_by("-pk")
+    rows = list(conversations.select_related("customer", "assigned_agent")
+                .annotate(last_message_id=Subquery(last.values("pk")[:1])))
+    messages = Message.objects.select_related("attachment").in_bulk([c.last_message_id for c in rows if c.last_message_id])
+    return [
+        {**summary_payload(c), "lastMessage": message_payload(messages[c.last_message_id]) if c.last_message_id else None}
+        for c in rows
+    ]

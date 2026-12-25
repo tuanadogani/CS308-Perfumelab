@@ -14,7 +14,8 @@ from accounts.models import Role
 from catalog.factories import make_user
 from config.asgi import application
 
-from .services import send_message, start_conversation
+from .models import Message
+from .services import claim_conversation, send_message, start_conversation
 
 ORIGIN = [(b"origin", b"http://localhost:5173")]
 
@@ -58,6 +59,30 @@ class WebSocketTests(TransactionTestCase):
             if event["type"] == kind:
                 return event
 
+    def test_customer_and_agent_talk_in_real_time(self):
+        claim_conversation(self.conversation, self.agent)
+
+        async def scenario():
+            customer = await self.ready(self.path, jwt(self.customer))
+            agent = await self.ready(self.path, jwt(self.agent))
+            # "from" cannot be faked: the server decides who is writing.
+            await customer.send_json_to({"type": "message", "text": " Where is my order? ", "ref": "1", "from": "agent"})
+            event = await self.next_of(agent, "message")
+            self.assertEqual((event["message"]["from"], event["message"]["text"]), ("customer", "Where is my order?"))
+            sent = await self.next_of(customer, "sent")
+            self.assertEqual((sent["ref"], sent["message"]["id"]), ("1", event["message"]["id"]))
+            await agent.send_json_to({"type": "message", "text": "On its way!", "ref": "2"})
+            while (event := await self.next_of(customer, "message"))["message"]["from"] != "agent":
+                pass
+            self.assertEqual(event["message"]["text"], "On its way!")
+            await customer.disconnect()
+            await agent.disconnect()
+
+        self.run_async(scenario)
+        self.assertEqual(list(Message.objects.exclude(sender_role="system").values_list("sender_role", flat=True)), ["customer", "agent"])
+        self.assertEqual(set(Message.objects.exclude(sender_role="system").values_list("sender", flat=True)),
+                         {self.customer.pk, self.agent.pk})
+
     def test_guest_connects_with_the_secret_token(self):
         conversation, token = start_conversation()
         path = f"/ws/chat/conversations/{conversation.pk}/"
@@ -68,6 +93,19 @@ class WebSocketTests(TransactionTestCase):
             self.assertEqual((await self.next_of(guest, "sent"))["message"]["from"], "customer")
             await guest.disconnect()
             await self.refused(path, {"guestToken": "guess"}, 4404)
+
+        self.run_async(scenario)
+
+    def test_nobody_else_can_listen(self):
+        claim_conversation(self.conversation, self.agent)
+        stranger = make_user()
+
+        async def scenario():
+            await self.refused(self.path, jwt(stranger), 4404)
+            await self.refused(self.path, jwt(self.other_agent), 4404)
+            await self.refused(self.path, {}, 4404)
+            await self.refused(self.path, {"token": "not-a-jwt"}, 4401)
+            await self.refused(self.path, {"type": "message", "text": "no login"}, 4401)
 
         self.run_async(scenario)
 
@@ -97,6 +135,16 @@ class WebSocketTests(TransactionTestCase):
             await socket.send_json_to({"type": "message", "text": "Still here", "ref": "1"})
             await self.next_of(socket, "sent")
             await socket.disconnect()
+
+        self.run_async(scenario)
+
+    def test_open_socket_loses_access_when_the_account_is_disabled(self):
+        async def scenario():
+            customer = await self.ready(self.path, jwt(self.customer))
+            self.customer.is_active = False
+            await database_sync_to_async(self.customer.save)()
+            await database_sync_to_async(claim_conversation)(self.conversation, self.agent)
+            self.assertEqual((await customer.receive_output(timeout=3))["code"], 4404)
 
         self.run_async(scenario)
 

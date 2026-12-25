@@ -2,14 +2,16 @@
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.db import connection
 from django.test import TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import Role
 from catalog.factories import make_user
 from orders.test_performance import run_in_parallel
 
-from .models import Conversation
+from .models import Conversation, Message
 from .services import send_message, start_conversation
 
 URL = "/api/chat/conversations/"
@@ -88,8 +90,67 @@ class StartConversationTests(ChatTestCase):
         self.assertNotEqual(client.post(URL).data["id"], str(conversation.pk))
 
 
+class QueueAndClaimTests(ChatTestCase):
+    def test_queue_lists_waiting_chats_oldest_first_with_a_preview(self):
+        first, _ = self.guest_chat("Do you ship to Izmir?")
+        second = self.customer_chat("Where is my order?")
+        self.guest_chat(text=None)  # opened the window but wrote nothing
+        data = client_for(self.agent).get(URL).data
+        self.assertEqual([c["id"] for c in data], [str(first.pk), str(second.pk)])
+        self.assertEqual(data[0]["lastMessage"]["text"], "Do you ship to Izmir?")
+        self.assertEqual(data[1]["customer"], {"id": self.customer.pk, "name": "Ada Customer"})
+        self.assertNotIn("messages", data[0])
+
+    def test_queue_is_for_support_agents_only(self):
+        self.assertEqual(client_for().get(URL).status_code, 401)
+        for user in (self.customer, make_user(Role.SALES_MANAGER), make_user(Role.PRODUCT_MANAGER)):
+            self.assertEqual(client_for(user).get(URL).status_code, 403)
+
+    def test_queue_query_count_does_not_grow(self):
+        client = client_for(self.agent)
+        self.guest_chat()
+        with CaptureQueriesContext(connection) as one:
+            client.get(URL)
+        for _ in range(5):
+            self.guest_chat()
+        with self.assertNumQueries(len(one)):
+            self.assertEqual(len(client.get(URL).data), 6)
+
+    def test_claim_moves_the_chat_out_of_the_other_agents_queue(self):
+        conversation, _ = self.guest_chat()
+        response = client_for(self.agent).post(self.url(conversation, "claim/"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "active")
+        self.assertEqual(response.data["agent"], {"id": self.agent.pk, "name": "Joey Support"})
+        self.assertEqual(response.data["messages"][-1]["text"], "Joey Support joined the chat")
+        self.assertEqual(client_for(self.other_agent).get(URL).data, [])
+
+    def test_claimed_chat_cannot_be_claimed_by_another_agent(self):
+        conversation, _ = self.guest_chat()
+        client_for(self.agent).post(self.url(conversation, "claim/"))
+        response = client_for(self.other_agent).post(self.url(conversation, "claim/"))
+        self.assertEqual(response.status_code, 409)
+        conversation.refresh_from_db()
+        self.assertEqual(conversation.assigned_agent, self.agent)
+
+    def test_claiming_twice_is_harmless_and_customers_cannot_claim(self):
+        conversation, token = self.guest_chat()
+        self.assertEqual(client_for(self.customer).post(self.url(conversation, "claim/")).status_code, 403)
+        self.assertEqual(client_for(guest_token=token).post(self.url(conversation, "claim/")).status_code, 401)
+        for _ in range(2):
+            self.assertEqual(client_for(self.agent).post(self.url(conversation, "claim/")).status_code, 200)
+        self.assertEqual(Message.objects.filter(sender_role="system").count(), 1)
+
+
 class ChatConcurrencyTests(TransactionTestCase):
     """Real threads and database connections (req 18)."""
+
+    def test_only_one_of_many_agents_wins_a_claim(self):
+        conversation, _ = start_conversation()
+        agents = [make_user(Role.SUPPORT_AGENT) for _ in range(6)]
+        jobs = [lambda a=a: client_for(a).post(f"{URL}{conversation.pk}/claim/").status_code for a in agents]
+        self.assertEqual(sorted(run_in_parallel(jobs)), [200] + [409] * 5)
+        self.assertEqual(Message.objects.filter(sender_role="system").count(), 1)
 
     def test_double_click_starts_one_chat(self):
         cache.clear()

@@ -4,6 +4,7 @@ Guests send their secret in the X-Chat-Token header; customers and agents use th
 """
 from django.core.exceptions import ValidationError
 from django.http import Http404
+from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -15,8 +16,10 @@ from accounts.permissions import IsSupportAgent
 
 from .access import find_conversation
 from .models import Conversation
-from .payloads import conversation_payload
-from .services import start_conversation
+from .payloads import conversation_payload, list_payload
+from .services import AlreadyClaimed, claim_conversation, start_conversation
+
+CLOSED_CHATS_SHOWN = 50
 
 
 def bad_request(exc):
@@ -57,7 +60,7 @@ class StartConversationSerializer(serializers.Serializer):
 
 
 class ConversationListView(APIView):
-    """POST /api/chat/conversations/ starts a chat."""
+    """POST /api/chat/conversations/ starts a chat; GET is the agent's queue."""
 
     permission_classes = [AllowStartOrAgent]
     throttle_classes = [StartThrottle]
@@ -80,8 +83,34 @@ class ConversationListView(APIView):
             result["guestToken"] = guest_token  # shown only here; the database keeps its hash
         return Response(result, status=201, headers={"Cache-Control": "no-store"})
 
+    def get(self, request):
+        """Waiting chats of everyone (oldest first), then this agent's active and closed ones."""
+        chats = Conversation.objects.all()
+        # A chat enters the queue with its first message, not when the window is opened.
+        waiting = chats.filter(status=Conversation.Status.WAITING, messages__isnull=False).distinct().order_by("created_at")
+        mine = chats.filter(assigned_agent=request.user)
+        active = mine.filter(status=Conversation.Status.ACTIVE).order_by("-updated_at")
+        closed = mine.filter(status=Conversation.Status.CLOSED).order_by("-updated_at")[:CLOSED_CHATS_SHOWN]
+        return Response([*list_payload(waiting), *list_payload(active), *list_payload(closed)])
+
 
 class ConversationDetailView(ChatApiView):
     def get(self, request, pk):
         conversation, _ = self.load(pk)
+        return Response(conversation_payload(conversation))
+
+
+class ConversationClaimView(APIView):
+    """POST .../claim/ - 409 when another agent was faster."""
+
+    permission_classes = [IsSupportAgent]
+
+    def post(self, request, pk):
+        conversation = get_object_or_404(Conversation, pk=pk)
+        try:
+            conversation = claim_conversation(conversation, request.user)
+        except AlreadyClaimed:
+            return Response({"message": "Another agent already took this chat."}, status=409)
+        except ValidationError as exc:
+            return bad_request(exc)
         return Response(conversation_payload(conversation))
