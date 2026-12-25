@@ -1,4 +1,4 @@
-"""HTTP side of the live chat (req 13).
+"""HTTP side of the live chat (req 13). Live updates and text messages use consumers.py.
 
 Guests send their secret in the X-Chat-Token header; customers and agents use their JWT.
 """

@@ -1,4 +1,4 @@
-"""Chat rules (req 13). HTTP views go through these functions.
+"""Chat rules (req 13). HTTP views and WebSocket consumers both go through these functions.
 
 Each change locks the conversation row, so two agents cannot claim the same chat and no
 message can slip in after the chat was closed (req 18).
@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from . import events
 from .access import new_guest_token
 from .models import Conversation, Message
 
@@ -66,4 +67,5 @@ def send_message(conversation, side, text="", user=None):
         raise ValidationError("This chat has ended.")
     message = Message.objects.create(conversation=conversation, sender_role=side, sender=user, text=text)
     conversation.save(update_fields=["updated_at"])
+    events.message_sent(message)
     return message

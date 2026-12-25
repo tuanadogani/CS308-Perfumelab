@@ -285,6 +285,9 @@ Base path: `/api/chat/conversations/`
 
 - `GET <id>/` — the chat with its messages, for its owner and the agent who claimed it.
 
+WebSockets: `/ws/chat/conversations/<id>/` (messages) and `/ws/chat/queue/` (tells agents to
+reload the queue). The first message must be the login; the protocol is described in `chat/consumers.py`.
+
 Live events stay inside one server process: for a
 demo on several computers, point every browser at the same backend, or set `REDIS_URL` in `.env`.
 
