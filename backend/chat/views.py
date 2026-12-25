@@ -14,12 +14,13 @@ from rest_framework.views import APIView
 
 from accounts.models import Role
 from accounts.permissions import IsSupportAgent
+from accounts.support_context import get_support_customer_context
 
 from .access import find_conversation
 from .attachments import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB
 from .models import Attachment, Conversation
 from .payloads import conversation_payload, list_payload, message_payload
-from .services import AlreadyClaimed, claim_conversation, send_message, start_conversation
+from .services import AlreadyClaimed, claim_conversation, close_conversation, send_message, start_conversation
 
 CLOSED_CHATS_SHOWN = 50
 
@@ -116,6 +117,22 @@ class ConversationClaimView(APIView):
         except ValidationError as exc:
             return bad_request(exc)
         return Response(conversation_payload(conversation))
+
+
+class ConversationCloseView(ChatApiView):
+    def post(self, request, pk):
+        conversation, side = self.load(pk)
+        return Response(conversation_payload(close_conversation(conversation, side)))
+
+
+class CustomerContextView(ChatApiView):
+    """GET .../context/ - profile, orders, cart and wishlist for the agent who claimed the chat."""
+
+    permission_classes = [IsSupportAgent]
+
+    def get(self, request, pk):
+        conversation, _ = self.load(pk)
+        return Response(get_support_customer_context(agent=request.user, conversation=conversation, request=request))
 
 
 class UploadSerializer(serializers.Serializer):

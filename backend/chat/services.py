@@ -6,6 +6,7 @@ message can slip in after the chat was closed (req 18).
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from . import events
 from .access import new_guest_token
@@ -100,6 +101,20 @@ def claim_conversation(conversation, agent):
     conversation.assigned_agent = agent
     conversation.save(update_fields=["status", "assigned_agent", "updated_at"])
     _system_message(conversation, f"{agent.name or 'An advisor'} joined the chat")
+    events.conversation_changed(conversation)
+    return conversation
+
+
+@transaction.atomic
+def close_conversation(conversation, side):
+    """Ends the chat; the history stays readable. Closing twice is harmless."""
+    conversation = _lock(conversation)
+    if conversation.status == Status.CLOSED:
+        return conversation
+    conversation.status = Status.CLOSED
+    conversation.closed_at = timezone.now()
+    conversation.save(update_fields=["status", "closed_at", "updated_at"])
+    _system_message(conversation, "The advisor ended the chat" if side == Sender.AGENT else "The customer ended the chat")
     events.conversation_changed(conversation)
     return conversation
 

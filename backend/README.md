@@ -286,6 +286,8 @@ Base path: `/api/chat/conversations/`
 - `GET /` — agents: waiting chats (oldest first), then the agent's own active and closed chats.
 - `GET <id>/` — the chat with its messages, for its owner and the agent who claimed it.
 - `POST <id>/claim/` — agents; 409 when another agent already took it.
+- `POST <id>/close/` — either side; the history stays readable.
+- `GET <id>/context/` — the claimed agent sees the customer's profile, orders, cart and wishlist.
 - `POST <id>/attachments/` — multipart `{file, text?}`; PDF, PNG, JPEG, GIF, WebP, MP4, MOV or WebM up to 10 MB. The type is checked from the file content.
 - `GET <id>/attachments/<attachment_id>/` — download, for the two people in the chat.
 

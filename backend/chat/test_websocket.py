@@ -15,7 +15,7 @@ from catalog.factories import make_user
 from config.asgi import application
 
 from .models import Message
-from .services import claim_conversation, send_message, start_conversation
+from .services import claim_conversation, close_conversation, send_message, start_conversation
 
 ORIGIN = [(b"origin", b"http://localhost:5173")]
 
@@ -123,6 +123,21 @@ class WebSocketTests(TransactionTestCase):
             socket = WebsocketCommunicator(application, self.path, headers=[(b"origin", b"http://evil.example")])
             connected, _ = await socket.connect()
             self.assertFalse(connected)
+
+        self.run_async(scenario)
+
+    def test_claim_and_close_reach_the_customer_live(self):
+        async def scenario():
+            customer = await self.ready(self.path, jwt(self.customer))
+            await database_sync_to_async(claim_conversation)(self.conversation, self.agent)
+            event = await self.next_of(customer, "conversation")
+            self.assertEqual(event["conversation"]["agent"]["name"], "Joey Support")
+            await database_sync_to_async(close_conversation)(self.conversation, "agent")
+            self.assertEqual((await self.next_of(customer, "conversation"))["conversation"]["status"], "closed")
+            await customer.send_json_to({"type": "message", "text": "Wait", "ref": "9"})
+            error = await self.next_of(customer, "error")
+            self.assertEqual((error["ref"], error["message"]), ("9", "This chat has ended."))
+            await customer.disconnect()
 
         self.run_async(scenario)
 

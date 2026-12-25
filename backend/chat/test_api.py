@@ -1,4 +1,4 @@
-"""Live chat over HTTP (req 13, 17, 18)."""
+"""Live chat over HTTP (req 13, 17, 18): start, queue, claim, attachments, close, permissions."""
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -11,8 +11,9 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import Role
-from catalog.factories import make_user
+from catalog.factories import make_product, make_user
 from orders.test_performance import run_in_parallel
+from wishlist.models import WishlistItem
 
 from . import attachments
 from .attachments import detect_type
@@ -96,6 +97,13 @@ class StartConversationTests(ChatTestCase):
             codes = [client_for().post(URL).status_code for _ in range(3)]
         self.assertEqual(codes, [201, 201, 429])
 
+    def test_customer_with_an_open_chat_gets_the_same_one(self):
+        client = client_for(self.customer)
+        first = client.post(URL).data["id"]
+        self.assertEqual(client.post(URL).data["id"], first)
+        client.post(f"{URL}{first}/close/")
+        self.assertNotEqual(client.post(URL).data["id"], first)
+
     def test_staff_cannot_start_a_customer_chat(self):
         for role in (Role.SUPPORT_AGENT, Role.SALES_MANAGER, Role.PRODUCT_MANAGER):
             self.assertEqual(client_for(make_user(role)).post(URL).status_code, 403)
@@ -157,6 +165,58 @@ class QueueAndClaimTests(ChatTestCase):
         for _ in range(2):
             self.assertEqual(client_for(self.agent).post(self.url(conversation, "claim/")).status_code, 200)
         self.assertEqual(Message.objects.filter(sender_role="system").count(), 1)
+
+
+class PermissionTests(ChatTestCase):
+    def test_only_the_owner_and_the_claimed_agent_can_open_a_chat(self):
+        conversation = self.customer_chat()
+        for client in (client_for(), client_for(guest_token="guess"), client_for(make_user()), client_for(self.agent)):
+            for method, action in (("get", ""), ("post", "close/"), ("post", "attachments/")):
+                self.assertEqual(getattr(client, method)(self.url(conversation, action)).status_code, 404)
+        claim_conversation(conversation, self.agent)
+        self.assertEqual(client_for(self.customer).get(self.url(conversation)).status_code, 200)
+        self.assertEqual(client_for(self.agent).get(self.url(conversation)).status_code, 200)
+        self.assertEqual(client_for(self.other_agent).get(self.url(conversation)).status_code, 404)
+
+    def test_context_is_shown_to_the_claimed_agent_only(self):
+        product = make_product(name="Oud Royale")
+        WishlistItem.objects.create(user=self.customer, product=product)
+        conversation = self.customer_chat()
+        url = self.url(conversation, "context/")
+        self.assertEqual(client_for(self.agent).get(url).status_code, 404)
+        claim_conversation(conversation, self.agent)
+        data = client_for(self.agent).get(url).data
+        self.assertEqual(data["customer"]["email"], self.customer.email)
+        self.assertEqual(data["wishlist"][0]["name"], "Oud Royale")
+        self.assertEqual(client_for(self.other_agent).get(url).status_code, 404)
+        self.assertEqual(client_for(self.customer).get(url).status_code, 403)
+
+    def test_guest_context_is_empty(self):
+        conversation, _ = self.guest_chat()
+        claim_conversation(conversation, self.agent)
+        data = client_for(self.agent).get(self.url(conversation, "context/")).data
+        self.assertTrue(data["isGuest"])
+        self.assertIsNone(data["customer"])
+
+
+class CloseTests(ChatTestCase):
+    def test_agent_closes_and_the_history_stays_readable(self):
+        conversation, token = self.guest_chat("Thanks!")
+        claim_conversation(conversation, self.agent)
+        self.assertEqual(client_for(self.agent).post(self.url(conversation, "close/")).data["status"], "closed")
+        texts = [m["text"] for m in client_for(guest_token=token).get(self.url(conversation)).data["messages"]]
+        self.assertEqual(texts, ["Thanks!", "Joey Support joined the chat", "The advisor ended the chat"])
+        self.assertEqual(client_for(self.agent).get(URL).data[0]["status"], "closed")
+
+    def test_closed_chat_takes_no_messages_or_claims(self):
+        conversation, token = self.guest_chat()
+        client = client_for(guest_token=token)
+        for _ in range(2):  # closing twice is harmless
+            self.assertEqual(client.post(self.url(conversation, "close/")).status_code, 200)
+        upload = {"file": SimpleUploadedFile("a.pdf", PDF)}
+        self.assertEqual(client.post(self.url(conversation, "attachments/"), upload).status_code, 400)
+        self.assertEqual(client_for(self.agent).post(self.url(conversation, "claim/")).status_code, 400)
+        self.assertEqual(self.saved_files(), [])
 
 
 class AttachmentTests(ChatTestCase):
