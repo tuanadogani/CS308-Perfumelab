@@ -1,0 +1,69 @@
+"""Chat rules (req 13). HTTP views go through these functions.
+
+Each change locks the conversation row, so two agents cannot claim the same chat and no
+message can slip in after the chat was closed (req 18).
+"""
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from .access import new_guest_token
+from .models import Conversation, Message
+
+Status = Conversation.Status
+Sender = Message.Sender
+
+MAX_TEXT_LENGTH = 4000
+
+
+def _lock(conversation):
+    return Conversation.objects.select_for_update().get(pk=conversation.pk)
+
+
+def _clean_text(text):
+    text = text.strip()
+    if len(text) > MAX_TEXT_LENGTH:
+        raise ValidationError(f"Messages can have at most {MAX_TEXT_LENGTH} characters.")
+    if "\x00" in text:
+        raise ValidationError("The message contains an invalid character.")
+    return text
+
+
+@transaction.atomic
+def start_conversation(customer=None, text="", guest_label=""):
+    """(conversation, guest_token), with an optional first message.
+
+    A customer who already has an open chat gets that one back.
+    """
+    conversation, token = _open_conversation(customer, guest_label)
+    if text:
+        send_message(conversation, Sender.CUSTOMER, text, user=customer)
+    return conversation, token
+
+
+def _open_conversation(customer, guest_label):
+    if customer is None:
+        token, token_hash = new_guest_token()
+        chat = Conversation(guest_token_hash=token_hash)
+        chat.guest_label = guest_label or f"Guest {chat.id.hex[:6]}"
+        chat.save()
+        return chat, token
+    # Locks the customer, so a double click cannot open two chats.
+    get_user_model().objects.select_for_update(no_key=True).get(pk=customer.pk)
+    existing = (Conversation.objects.filter(customer=customer).exclude(status=Status.CLOSED)
+                .order_by("-created_at").first())
+    return existing or Conversation.objects.create(customer=customer), None
+
+
+@transaction.atomic
+def send_message(conversation, side, text="", user=None):
+    """`side` is Sender.CUSTOMER or Sender.AGENT; `user` is empty for guests."""
+    text = _clean_text(text)
+    if not text:
+        raise ValidationError("Write a message.")
+    conversation = _lock(conversation)
+    if conversation.status == Status.CLOSED:
+        raise ValidationError("This chat has ended.")
+    message = Message.objects.create(conversation=conversation, sender_role=side, sender=user, text=text)
+    conversation.save(update_fields=["updated_at"])
+    return message

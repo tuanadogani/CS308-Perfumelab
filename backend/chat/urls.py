@@ -1,7 +1,10 @@
 from django.urls import path
 
-from .views import StartConversationView
+from . import views
+
+CHAT = "conversations/<uuid:pk>/"
 
 urlpatterns = [
-    path("conversations/", StartConversationView.as_view(), name="start-conversation"),
+    path("conversations/", views.ConversationListView.as_view(), name="start-conversation"),
+    path(CHAT, views.ConversationDetailView.as_view(), name="chat-detail"),
 ]

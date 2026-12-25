@@ -260,10 +260,14 @@ After pulling, run `pip install -r requirements.lock.txt` and `python manage.py 
 `python manage.py runserver` now starts Daphne (ASGI), which serves both HTTP and WebSockets.
 A WSGI server would serve the API but not the live chat.
 
-### Live chat (SCRUM-65, SCRUM-68)
+Guests send the secret `guestToken` they got when starting the chat in the `X-Chat-Token` header;
+customers and agents use their Bearer token. Anyone without access gets 404.
 
-Run `python manage.py migrate chat` after configuring the database.
-`POST /api/chat/conversations/` creates a new waiting conversation and returns HTTP 201.
+### Starting a chat (SCRUM-65, SCRUM-68)
+
+`POST /api/chat/conversations/` starts a waiting conversation and returns HTTP 201.
+An optional `text` is the first message. A customer who already has an open chat gets that one back.
+Limited to 60 starts per hour per user or IP address.
 
 - Guests can send `{}` or `{"guestLabel":"Mia"}` (up to 80 characters).
   Keep the returned `guestToken` private. Only its SHA-256 digest is stored.
@@ -273,8 +277,15 @@ Run `python manage.py migrate chat` after configuring the database.
   agent, status and context. Invalid tokens return 401 and non-customer roles return 403.
 
 The response includes id, status, createdAt, updatedAt, customer, guestLabel,
-agent, context and messages. Only guests receive guestToken. The frontend creates chats via this API by default. Messages, claims and closure
-remain local until their endpoints are available.
+agent, context and messages. Only guests receive guestToken.
 
-Live events stay inside one server process: for a demo on several computers, point every
-browser at the same backend, or set `REDIS_URL` in `.env`.
+### Endpoints
+
+Base path: `/api/chat/conversations/`
+
+- `GET <id>/` — the chat with its messages, for its owner and the agent who claimed it.
+
+Live events stay inside one server process: for a
+demo on several computers, point every browser at the same backend, or set `REDIS_URL` in `.env`.
+
+Run `python manage.py test chat --keepdb` for the chat tests.
