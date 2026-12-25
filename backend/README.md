@@ -254,6 +254,12 @@ the backend terminal (this does not deliver it to an inbox). For SMTP, select
 `EMAIL_USE_TLS=true` or `EMAIL_USE_SSL=true` as required by the provider. The default
 backend remains SMTP; no SMTP service or credentials are provisioned by the app.
 
+## Live support chat (requirement 13)
+
+After pulling, run `pip install -r requirements.lock.txt` and `python manage.py migrate`.
+`python manage.py runserver` now starts Daphne (ASGI), which serves both HTTP and WebSockets.
+A WSGI server would serve the API but not the live chat.
+
 ### Live chat (SCRUM-65, SCRUM-68)
 
 Run `python manage.py migrate chat` after configuring the database.
@@ -269,3 +275,6 @@ Run `python manage.py migrate chat` after configuring the database.
 The response includes id, status, createdAt, updatedAt, customer, guestLabel,
 agent, context and messages. Only guests receive guestToken. The frontend creates chats via this API by default. Messages, claims and closure
 remain local until their endpoints are available.
+
+Live events stay inside one server process: for a demo on several computers, point every
+browser at the same backend, or set `REDIS_URL` in `.env`.

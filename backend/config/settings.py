@@ -17,6 +17,8 @@ ALLOWED_HOSTS = [host.strip() for host in os.environ.get(
 ).split(",") if host.strip()]
 
 INSTALLED_APPS = [
+    "daphne",  # first: makes runserver an ASGI server, needed for WebSockets
+    "channels",
     "accounts",
     "catalog",
     "cart",
@@ -43,6 +45,14 @@ MIDDLEWARE = [
 ]
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+# Carries live chat events between WebSockets. In memory works for one server process (runserver,
+# the demo). With several processes or computers, set REDIS_URL so they share events.
+REDIS_URL = os.environ.get("REDIS_URL", "")
+CHANNEL_LAYERS = {
+    "default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}
+    if REDIS_URL else {"BACKEND": "channels.layers.InMemoryChannelLayer"},
+}
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
