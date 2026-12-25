@@ -134,11 +134,14 @@ export const chatServer = {
   },
 
   start({ customer, guestLabel, context }) {
-    const db = load();
-    const conversation = {
+    return this.register({
       id: uid(), status: 'waiting', createdAt: now(), updatedAt: now(), agent: null,
       customer, guestLabel, context, messages: [],
-    };
+    });
+  },
+
+  register(conversation) {
+    const db = load();
     db.conversations.push(conversation);
     save(db);
     return conversation;

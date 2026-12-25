@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "accounts",
     "catalog",
     "cart",
+    "chat",
     "orders",
     "reviews",
     "wishlist",

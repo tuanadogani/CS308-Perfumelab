@@ -1,10 +1,7 @@
+import { request, USE_MOCK } from './client';
 import { chatServer } from '../mocks/chatServer';
 
-// Live support chat (Requirement 13), used by the customer widget and the support agent screen.
-// The backend (Django Channels + WebSocket) is not ready yet, so every call goes to
-// mocks/chatServer.js, which shares conversations between browser tabs in real time.
-// When the backend is ready, only this file changes: keep the same function names and shapes.
-//
+// Django creates the conversation. The local inbox still handles messages and claims.
 // Conversation: { id, status: 'waiting' | 'active' | 'closed', createdAt, updatedAt,
 //   agent: { id, name } | null, customer: { id, name, email, taxId, homeAddress } | null,
 //   guestLabel, context: { cart, wishlist, orders } | null, messages: [Message] }
@@ -42,8 +39,20 @@ export function readAttachment(file) {
 export const subscribeToChats = (fn) => chatServer.subscribe(fn);
 
 // Customer side
-export const startConversation = async ({ customer = null, guestLabel = null, context = null }) =>
-  chatServer.start({ customer, guestLabel, context });
+export const startConversation = async ({ customer = null, guestLabel = null, context = null }) => {
+  if (USE_MOCK) return chatServer.start({ customer, guestLabel, context });
+
+  const { guestToken, ...conversation } = await request('/chat/conversations/', {
+    method: 'POST',
+    body: customer ? {} : { guestLabel },
+  });
+  if (!conversation.id || (conversation.customer?.id ?? null) !== (customer?.id ?? null)
+      || (!customer && !guestToken)) {
+    throw new Error('Could not verify the chat session. Please reload and try again.');
+  }
+  if (guestToken) sessionStorage.setItem('ml_chat_token:' + conversation.id, guestToken);
+  return chatServer.register({ ...conversation, context: customer ? context : null });
+};
 export const getConversation = async (id) => chatServer.get(id);
 export const updateChatContext = async (id, context) => chatServer.updateContext(id, context);
 

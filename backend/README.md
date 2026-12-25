@@ -253,3 +253,19 @@ the backend terminal (this does not deliver it to an inbox). For SMTP, select
 `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` and either
 `EMAIL_USE_TLS=true` or `EMAIL_USE_SSL=true` as required by the provider. The default
 backend remains SMTP; no SMTP service or credentials are provisioned by the app.
+
+### Live chat (SCRUM-65, SCRUM-68)
+
+Run `python manage.py migrate chat` after configuring the database.
+`POST /api/chat/conversations/` creates a new waiting conversation and returns HTTP 201.
+
+- Guests can send `{}` or `{"guestLabel":"Mia"}` (up to 80 characters).
+  Keep the returned `guestToken` private. Only its SHA-256 digest is stored.
+  The label and conversation ID alone do not prove ownership.
+- Customers send `{}` with `Authorization: Bearer <access_token>`.
+  The server derives the customer from the JWT and ignores client-supplied identity,
+  agent, status and context. Invalid tokens return 401 and non-customer roles return 403.
+
+The response includes id, status, createdAt, updatedAt, customer, guestLabel,
+agent, context and messages. Only guests receive guestToken. The frontend creates chats via this API by default. Messages, claims and closure
+remain local until their endpoints are available.

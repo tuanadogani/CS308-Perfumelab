@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ChatWidget from '../components/chat/ChatWidget';
 import SupportDashboard from '../pages/admin/SupportDashboard';
@@ -22,7 +22,20 @@ vi.mock('../api/ordersApi', () => ({
 const ross = { id: 1, name: 'Ross Customer', email: 'customer@demo.com', role: 'customer' };
 const joey = { id: 4, name: 'Joey Support', email: 'support@demo.com', role: 'support_agent' };
 
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async (_url, options) => ({
+    ok: true, status: 201,
+    json: async () => ({
+      id: crypto.randomUUID(), status: 'waiting', messages: [], agent: null,
+      customer: auth.user, guestLabel: JSON.parse(options.body).guestLabel,
+      guestToken: auth.user ? undefined : 'secret-guest-token',
+    }),
+  })));
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
   cleanup();
   localStorage.clear();
   auth.user = null;
@@ -53,6 +66,9 @@ describe('ChatWidget (customer side)', () => {
     expect(screen.getByText('Waiting for an advisor to join…')).toBeTruthy();
 
     const conversation = await newestConversation();
+    expect(fetch).toHaveBeenCalledWith('/api/chat/conversations/', expect.objectContaining({ method: 'POST' }));
+    expect(sessionStorage.getItem('ml_chat_token:' + conversation.id)).toBe('secret-guest-token');
+    expect(localStorage.getItem('ml_chat_db')).not.toContain('secret-guest-token');
     expect(conversation.status).toBe('waiting');
     expect(conversation.customer).toBeNull();
     expect(conversation.context).toBeNull();
@@ -73,6 +89,7 @@ describe('ChatWidget (customer side)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Where is my order?' }));
     await screen.findByText('Where is my order?');
     const { customer, context } = await newestConversation();
+    expect(fetch.mock.calls[0][1].body).toBe('{}');
     expect(customer).toMatchObject({ id: 1, name: 'Ross Customer', email: 'customer@demo.com' });
     expect(context.cart).toEqual([{ productId: 7, name: 'Oud Royale', quantity: 2, price: 4200 }]);
     expect(context.wishlist).toEqual([{ id: 3, name: 'Velours de Rose', price: 2890 }]);

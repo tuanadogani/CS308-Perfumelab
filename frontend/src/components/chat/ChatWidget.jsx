@@ -16,8 +16,6 @@ import './ChatWidget.css';
 // Guests and customers can start a chat; a support agent claims it from /admin/support.
 // For a logged-in customer the profile, cart, wishlist and orders are linked to the chat.
 
-const CONVERSATION_KEY = 'ml_chat_id';
-const SEEN_KEY = 'ml_chat_seen';
 const QUICK_REPLIES = ['Where is my order?', 'I want to return an item', 'Recommend me a scent'];
 
 function ChatIcon() {
@@ -37,12 +35,21 @@ const STATUS_TEXT = {
 
 export default function ChatWidget() {
   const { user } = useAuth();
+  const owner = user?.id ?? 'guest';
+  return <ChatSession key={owner} user={user} owner={owner} />;
+}
+
+function ChatSession({ user, owner }) {
+  const conversationKey = 'ml_chat_id:' + owner;
+  const seenKey = 'ml_chat_seen:' + owner;
+  const [busy, setBusy] = useState(false);
+  const [quickError, setQuickError] = useState('');
   const cart = useCart();
   const wishlist = useWishlist();
   const [open, setOpen] = useState(false);
-  const [conversationId, setConversationId] = useState(() => localStorage.getItem(CONVERSATION_KEY));
+  const [conversationId, setConversationId] = useState(() => sessionStorage.getItem(conversationKey));
   const [conversation, setConversation] = useState(null);
-  const [seen, setSeen] = useState(() => Number(localStorage.getItem(SEEN_KEY)) || 0);
+  const [seen, setSeen] = useState(() => Number(sessionStorage.getItem(seenKey)) || 0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -53,7 +60,7 @@ export default function ChatWidget() {
     if (!conversationId) { setConversation(null); return undefined; }
     const refresh = () => getConversation(conversationId).then((c) => {
       if (c) setConversation(c);
-      else { localStorage.removeItem(CONVERSATION_KEY); setConversationId(null); }
+      else { sessionStorage.removeItem(conversationKey); setConversationId(null); }
     });
     refresh();
     return subscribeToChats(refresh);
@@ -66,7 +73,7 @@ export default function ChatWidget() {
   useEffect(() => {
     if (!open) return;
     setSeen(fromAgent);
-    localStorage.setItem(SEEN_KEY, String(fromAgent));
+    sessionStorage.setItem(seenKey, String(fromAgent));
   }, [open, fromAgent]);
 
   useEffect(() => {
@@ -97,7 +104,7 @@ export default function ChatWidget() {
   };
 
   // Errors are shown by the composer.
-  const send = async ({ text, attachment = null }) => {
+  const sendMessage = async ({ text, attachment = null }) => {
     let id = conversation?.status === 'closed' ? null : conversationId;
     const context = await buildContext();
     if (!id) {
@@ -109,7 +116,7 @@ export default function ChatWidget() {
         context,
       });
       id = started.id;
-      localStorage.setItem(CONVERSATION_KEY, id);
+      sessionStorage.setItem(conversationKey, id);
       setConversationId(id);
     } else if (context) {
       await updateChatContext(id, context);
@@ -117,13 +124,24 @@ export default function ChatWidget() {
     setConversation(await sendChatMessage(id, 'customer', { text, attachment }));
   };
 
+  const send = async (payload) => {
+    setBusy(true);
+    setQuickError('');
+    try {
+      await sendMessage(payload);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const endChat = async () => {
     if (conversation && conversation.status !== 'closed') await closeConversation(conversation.id, 'customer');
   };
 
   const newChat = () => {
-    localStorage.removeItem(CONVERSATION_KEY);
-    localStorage.removeItem(SEEN_KEY);
+    sessionStorage.removeItem(conversationKey);
+    sessionStorage.removeItem(seenKey);
+    sessionStorage.removeItem('ml_chat_token:' + conversationId);
     setSeen(0);
     setConversationId(null);
   };
@@ -173,10 +191,11 @@ export default function ChatWidget() {
               <p className="chat-system">Thanks! An advisor will join this chat shortly.</p>
             )}
 
+            {quickError && <p role="alert">{quickError}</p>}
             {status === 'new' && (
               <div className="chat-quick">
                 {QUICK_REPLIES.map((q) => (
-                  <button key={q} type="button" className="chat-quick__btn" onClick={() => send({ text: q }).catch(() => {})}>{q}</button>
+                  <button key={q} type="button" className="chat-quick__btn" disabled={busy} onClick={() => send({ text: q }).catch((err) => setQuickError(err.message))}>{q}</button>
                 ))}
               </div>
             )}
@@ -186,7 +205,7 @@ export default function ChatWidget() {
             {status === 'closed' ? (
               <button type="button" className="btn btn-dark btn-block" onClick={newChat}>Start a new chat</button>
             ) : (
-              <ChatComposer ref={inputRef} onSend={send} />
+              <ChatComposer ref={inputRef} onSend={send} disabled={busy} />
             )}
           </div>
         </section>
