@@ -119,5 +119,15 @@ def close_conversation(conversation, side):
     return conversation
 
 
+def release_agent_chats(agent):
+    """The agent's account is being deleted: put their open chats back in the queue."""
+    for conversation in Conversation.objects.select_for_update().filter(assigned_agent=agent, status=Status.ACTIVE):
+        conversation.status = Status.WAITING
+        conversation.assigned_agent = None
+        conversation.save(update_fields=["status", "assigned_agent", "updated_at"])
+        _system_message(conversation, "The advisor left. Another advisor will join shortly")
+        events.conversation_changed(conversation)
+
+
 def _system_message(conversation, text):
     events.message_sent(Message.objects.create(conversation=conversation, sender_role=Sender.SYSTEM, text=text))

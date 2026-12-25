@@ -254,6 +254,20 @@ the backend terminal (this does not deliver it to an inbox). For SMTP, select
 `EMAIL_USE_TLS=true` or `EMAIL_USE_SSL=true` as required by the provider. The default
 backend remains SMTP; no SMTP service or credentials are provisioned by the app.
 
+## Deleting accounts
+
+```bash
+python manage.py delete_user ada@example.com           # asks for confirmation first
+python manage.py delete_user test@example.com --purge  # test accounts: removes the orders too
+```
+
+Do not call `user.delete()`: orders, invoices and payments are protected, so it fails for customers
+who have ordered. The command (`accounts/deletion.py`) removes accounts without orders completely.
+For the others it erases the personal data (name, email, tax ID, address, cards, cart, wishlist,
+reviews, chats and their files) and keeps the orders under "Deleted user", so revenue and invoices
+stay correct. The delivery address stays on the order. Open chats of a deleted support agent go
+back to the queue. Use `--purge` only for test accounts, because it changes the revenue.
+
 ## Live support chat (requirement 13)
 
 After pulling, run `pip install -r requirements.lock.txt` and `python manage.py migrate`.
