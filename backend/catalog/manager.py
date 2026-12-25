@@ -1,4 +1,6 @@
 """Product manager API: catalog maintenance, delivery workflow and moderation."""
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Avg
@@ -18,6 +20,8 @@ from .serializers import ProductSerializer
 
 
 class ManagedProductSerializer(serializers.ModelSerializer):
+    cost = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0'),
+                                    required=False, allow_null=True)
     brand = serializers.CharField(max_length=100)
     category = serializers.SlugRelatedField(slug_field='slug', queryset=Category.objects.all())
     families = serializers.ListField(child=serializers.CharField(max_length=50), required=False)
@@ -27,7 +31,7 @@ class ManagedProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'model', 'serial_number', 'description', 'stock',
                   'warranty_status', 'distributor', 'brand', 'category', 'gender',
-                  'volume_ml', 'families', 'notes', 'active']
+                  'volume_ml', 'families', 'notes', 'active', 'cost']
         read_only_fields = ['id']
         extra_kwargs = {'volume_ml': {'min_value': 1}, 'stock': {'min_value': 0}}
 
@@ -71,6 +75,7 @@ class ManagedProductSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = ProductSerializer(instance, context=self.context).data
         data['active'] = instance.active
+        data['cost'] = self.fields['cost'].to_representation(instance.cost) if instance.cost is not None else None
         return data
 
 

@@ -363,12 +363,14 @@ const emptyForm = (categories, defaultCategory) => ({
   name: '', brand: '', model: '', serial_number: '', description: '',
   category: defaultCategory ?? categories[0]?.slug ?? '', gender: 'Unisex', volume_ml: '50', stock: '0',
   warranty_status: '', distributor: '', families: '', top: '', heart: '', base: '',
+  cost: '',
 });
 
 const toForm = (p) => ({
   name: p.name, brand: p.brand, model: p.model, serial_number: p.serialNumber, description: p.description,
   category: p.category, gender: p.gender, volume_ml: String(p.volumeMl), stock: String(p.stock),
   warranty_status: p.warrantyStatus, distributor: p.distributor,
+  cost: p.cost == null ? '' : String(p.cost),
   families: (p.families ?? []).join(', '),
   top: (p.notes?.top ?? []).join(', '), heart: (p.notes?.heart ?? []).join(', '), base: (p.notes?.base ?? []).join(', '),
 });
@@ -379,6 +381,7 @@ const toPayload = (f) => ({
   name: f.name.trim(), brand: f.brand.trim(), model: f.model.trim(), serial_number: f.serial_number.trim(),
   description: f.description.trim(), category: f.category, gender: f.gender,
   volume_ml: Number(f.volume_ml), stock: Number(f.stock),
+  cost: f.cost.trim() === '' ? null : f.cost.trim(),
   warranty_status: f.warranty_status.trim(), distributor: f.distributor.trim(),
   families: splitList(f.families),
   notes: { top: splitList(f.top), heart: splitList(f.heart), base: splitList(f.base) },
@@ -394,6 +397,9 @@ function validate(f) {
   if (!Number.isInteger(vol) || vol < 1) errors.volume_ml = 'Whole number, at least 1';
   const stock = Number(f.stock);
   if (f.stock === '' || !Number.isInteger(stock) || stock < 0) errors.stock = 'Whole number, 0 or more';
+  if (f.cost.trim() !== '' && !/^\d{1,8}(\.\d{1,2})?$/.test(f.cost.trim())) {
+    errors.cost = 'Enter 0 or more, with at most two decimal places (maximum 99999999.99).';
+  }
   return errors;
 }
 
@@ -407,7 +413,7 @@ function fieldErrorsFrom(message) {
   return out;
 }
 
-function ProductDialog({ product, categories, defaultCategory, onClose, onSaved }) {
+export function ProductDialog({ product, categories, defaultCategory, onClose, onSaved }) {
   const dialog = useRef(null);
   const isNew = !product;
   const initial = useMemo(
@@ -529,7 +535,9 @@ function ProductDialog({ product, categories, defaultCategory, onClose, onSaved 
           <div className="pm-form__grid">
             {field('warranty_status', 'Warranty', { placeholder: 'e.g. 2 years' })}
             {field('distributor', 'Distributor')}
+            {field('cost', 'Unit cost (TL, optional)', { type: 'number', min: 0, max: '99999999.99', step: '0.01', inputMode: 'decimal', placeholder: 'Automatic: 50% of sale price' })}
           </div>
+          <p className="muted small">Leave cost blank to use 50% of the sale price. Enter 0 for a zero-cost product. Changes apply to future purchases.</p>
         </fieldset>
 
         {isNew && (

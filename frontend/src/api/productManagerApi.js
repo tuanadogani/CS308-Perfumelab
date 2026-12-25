@@ -4,7 +4,9 @@ import { request, requestBlob } from './client';
  * Product manager endpoints (backend/catalog/manager.py), all under /product-manager/:
  *   GET    /products/                 every product, inactive ones included
  *   POST   /products/                 { name, model, serial_number, description, stock, warranty_status,
- *                                       distributor, brand, category(slug), gender, volume_ml, families[], notes{top,heart,base} }
+ *                                       distributor, brand, category(slug), gender, volume_ml, families[], notes{top,heart,base}, cost? }
+ *   cost: non-negative decimal string; null/omitted on create uses 50% of sale price.
+ *   PATCH cost: null restores the default; omitting cost preserves the stored value.
  *   PATCH  /products/:id/             any subset of the fields above, plus `active`
  *   DELETE /products/:id/             soft delete (active = false)
  *   GET    /categories/               [{ id, slug, name }]
