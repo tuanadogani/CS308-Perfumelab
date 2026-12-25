@@ -16,6 +16,7 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/chat/", include("chat.urls")),
     path("api/health/", health),
     path("api/product-manager/", include("catalog.manager_urls")),
     path("api/auth/", include("accounts.urls")),

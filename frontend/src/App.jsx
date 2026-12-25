@@ -1,3 +1,4 @@
+import SupportDashboard from "./pages/admin/SupportDashboard";
 import { Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -40,6 +41,9 @@ export default function App() {
           <Route path="/admin" element={<AdminDashboard />} />
         </Route>
 
+        <Route element={<ProtectedRoute roles={[ROLES.SUPPORT_AGENT]} />}>
+          <Route path="/admin/support" element={<SupportDashboard />} />
+        </Route>
         {/* Sales manager only */}
         <Route element={<ProtectedRoute roles={[ROLES.SALES_MANAGER]} />}>
           <Route path="/admin/sales" element={<SalesDashboard />} />
