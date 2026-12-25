@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from accounts.fields import EncryptedTextField
+
 
 class OrderStatus(models.TextChoices):
     PROCESSING = "processing", "Processing"
@@ -14,7 +16,9 @@ class OrderStatus(models.TextChoices):
 class Order(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="orders")
     status = models.CharField(max_length=12, choices=OrderStatus.choices, default=OrderStatus.PROCESSING)
-    shipping_address = models.TextField()  # snapshot: later profile edits must not change old orders
+    # Snapshot: later profile edits must not change old orders. Encrypted at rest like the user's
+    # home address it is copied from (req 17) - otherwise the encryption there would be pointless.
+    shipping_address = EncryptedTextField()
     total = models.DecimalField(max_digits=12, decimal_places=2)
     card_last4 = models.CharField(max_length=4, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,7 +54,7 @@ class Delivery(models.Model):
     """One row per order line: the product manager's delivery list (req 12)."""
 
     order_item = models.OneToOneField(OrderItem, on_delete=models.CASCADE, related_name="delivery")
-    delivery_address = models.TextField()
+    delivery_address = EncryptedTextField()  # encrypted at rest (req 17)
     completed = models.BooleanField(default=False)
 
     @property
