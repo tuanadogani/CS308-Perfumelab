@@ -286,11 +286,14 @@ Base path: `/api/chat/conversations/`
 - `GET /` — agents: waiting chats (oldest first), then the agent's own active and closed chats.
 - `GET <id>/` — the chat with its messages, for its owner and the agent who claimed it.
 - `POST <id>/claim/` — agents; 409 when another agent already took it.
+- `POST <id>/attachments/` — multipart `{file, text?}`; PDF, PNG, JPEG, GIF, WebP, MP4, MOV or WebM up to 10 MB. The type is checked from the file content.
+- `GET <id>/attachments/<attachment_id>/` — download, for the two people in the chat.
 
 WebSockets: `/ws/chat/conversations/<id>/` (messages) and `/ws/chat/queue/` (tells agents to
 reload the queue). The first message must be the login; the protocol is described in `chat/consumers.py`.
 
-Live events stay inside one server process: for a
+Files are saved in `backend/private_media/` (not in Git, not in the database), so they are only
+available on the computer running that backend. Live events stay inside one server process: for a
 demo on several computers, point every browser at the same backend, or set `REDIS_URL` in `.env`.
 
 Run `python manage.py test chat --keepdb` for the chat tests.

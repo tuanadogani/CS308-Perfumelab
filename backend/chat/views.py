@@ -3,9 +3,10 @@
 Guests send their secret in the X-Chat-Token header; customers and agents use their JWT.
 """
 from django.core.exceptions import ValidationError
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -15,9 +16,10 @@ from accounts.models import Role
 from accounts.permissions import IsSupportAgent
 
 from .access import find_conversation
-from .models import Conversation
-from .payloads import conversation_payload, list_payload
-from .services import AlreadyClaimed, claim_conversation, start_conversation
+from .attachments import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB
+from .models import Attachment, Conversation
+from .payloads import conversation_payload, list_payload, message_payload
+from .services import AlreadyClaimed, claim_conversation, send_message, start_conversation
 
 CLOSED_CHATS_SHOWN = 50
 
@@ -114,3 +116,46 @@ class ConversationClaimView(APIView):
         except ValidationError as exc:
             return bad_request(exc)
         return Response(conversation_payload(conversation))
+
+
+class UploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+    text = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class AttachmentUploadView(ChatApiView):
+    """POST .../attachments/ multipart {file, text?} - sends a message with a file."""
+
+    parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "chat_upload"
+
+    def post(self, request, pk):
+        conversation, side = self.load(pk)
+        # Refuse far too large bodies before reading them (64 KB for the text and form fields).
+        if int(request.META.get("CONTENT_LENGTH") or 0) > MAX_ATTACHMENT_BYTES + 64 * 1024:
+            return Response({"message": f"Files must be smaller than {MAX_ATTACHMENT_MB} MB."}, status=413)
+        serializer = UploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            message = send_message(
+                conversation, side, serializer.validated_data["text"], serializer.validated_data["file"],
+                user=request.user if request.user.is_authenticated else None)
+        except ValidationError as exc:
+            return bad_request(exc)
+        return Response(message_payload(message), status=201)
+
+
+class AttachmentDownloadView(ChatApiView):
+    """GET .../attachments/<id>/ - the file, for the two people in the chat only."""
+
+    def get(self, request, pk, attachment_id):
+        conversation, _ = self.load(pk)
+        attachment = get_object_or_404(Attachment, pk=attachment_id, message__conversation=conversation)
+        try:
+            content = attachment.file.open("rb")
+        except FileNotFoundError:
+            raise Http404("The file is no longer available.")
+        response = FileResponse(content, as_attachment=True, filename=attachment.name, content_type=attachment.content_type)
+        response["Cache-Control"] = "private, no-store"
+        return response

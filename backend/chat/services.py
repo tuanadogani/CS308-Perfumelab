@@ -9,7 +9,8 @@ from django.db import transaction
 
 from . import events
 from .access import new_guest_token
-from .models import Conversation, Message
+from .attachments import check_upload, clean_name, storage_name
+from .models import Attachment, Conversation, Message
 
 Status = Conversation.Status
 Sender = Message.Sender
@@ -61,15 +62,26 @@ def _open_conversation(customer, guest_label):
 
 
 @transaction.atomic
-def send_message(conversation, side, text="", user=None):
+def send_message(conversation, side, text="", upload=None, user=None):
     """`side` is Sender.CUSTOMER or Sender.AGENT; `user` is empty for guests."""
     text = _clean_text(text)
-    if not text:
-        raise ValidationError("Write a message.")
+    if not text and upload is None:
+        raise ValidationError("Write a message or attach a file.")
+    content_type = check_upload(upload) if upload is not None else None
     conversation = _lock(conversation)
     if conversation.status == Status.CLOSED:
         raise ValidationError("This chat has ended.")
     message = Message.objects.create(conversation=conversation, sender_role=side, sender=user, text=text)
+    if upload is not None:
+        attachment = Attachment(
+            message=message, name=clean_name(upload.name), content_type=content_type, size=upload.size,
+        )
+        attachment.file.save(storage_name(content_type), upload, save=False)
+        try:
+            attachment.save()
+        except Exception:
+            attachment.file.delete(save=False)  # the row is rolled back, the file would stay
+            raise
     conversation.save(update_fields=["updated_at"])
     events.message_sent(message)
     return message

@@ -8,4 +8,6 @@ urlpatterns = [
     path("conversations/", views.ConversationListView.as_view(), name="start-conversation"),
     path(CHAT, views.ConversationDetailView.as_view(), name="chat-detail"),
     path(CHAT + "claim/", views.ConversationClaimView.as_view(), name="chat-claim"),
+    path(CHAT + "attachments/", views.AttachmentUploadView.as_view(), name="chat-upload"),
+    path(CHAT + "attachments/<int:attachment_id>/", views.AttachmentDownloadView.as_view(), name="chat-attachment"),
 ]

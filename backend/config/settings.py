@@ -54,6 +54,8 @@ CHANNEL_LAYERS = {
     "default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}
     if REDIS_URL else {"BACKEND": "channels.layers.InMemoryChannelLayer"},
 }
+# Uploaded files (chat attachments). There is no MEDIA_URL on purpose: chat.views checks who is asking.
+MEDIA_ROOT = BASE_DIR / "private_media"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -88,7 +90,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     # Per user, or per IP address for guests.
-    "DEFAULT_THROTTLE_RATES": {"chat_start": "60/hour"},
+    "DEFAULT_THROTTLE_RATES": {"chat_start": "60/hour", "chat_upload": "120/hour"},
 }
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),

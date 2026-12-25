@@ -1,9 +1,12 @@
 """Live chat over HTTP (req 13, 17, 18)."""
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient, APITestCase
 
@@ -11,10 +14,15 @@ from accounts.models import Role
 from catalog.factories import make_user
 from orders.test_performance import run_in_parallel
 
-from .models import Conversation, Message
-from .services import send_message, start_conversation
+from . import attachments
+from .attachments import detect_type
+from .models import Attachment, Conversation, Message
+from .services import claim_conversation, send_message, start_conversation
 
 URL = "/api/chat/conversations/"
+PDF = b"%PDF-1.7 invoice"
+PNG = b"\x89PNG\r\n\x1a\n picture"
+MP4 = b"\x00\x00\x00\x18ftypisom video"
 
 
 def client_for(user=None, guest_token=None):
@@ -35,6 +43,15 @@ class ChatTestCase(APITestCase):
 
     def setUp(self):
         cache.clear()  # throttle counters
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        settings = override_settings(MEDIA_ROOT=self.folder)
+        settings.enable()
+        self.addCleanup(settings.disable)
+
+    def saved_files(self):
+        return [f for f in self.folder.rglob("*") if f.is_file()]
 
     def guest_chat(self, text="Hello"):
         conversation, token = start_conversation()
@@ -140,6 +157,79 @@ class QueueAndClaimTests(ChatTestCase):
         for _ in range(2):
             self.assertEqual(client_for(self.agent).post(self.url(conversation, "claim/")).status_code, 200)
         self.assertEqual(Message.objects.filter(sender_role="system").count(), 1)
+
+
+class AttachmentTests(ChatTestCase):
+    def upload(self, client, conversation, name, content, **extra):
+        return client.post(self.url(conversation, "attachments/"), {"file": SimpleUploadedFile(name, content), **extra})
+
+    def test_pdf_image_and_video_are_accepted(self):
+        conversation, token = self.guest_chat()
+        client = client_for(guest_token=token)
+        for name, content, kind in (("a.pdf", PDF, "application/pdf"), ("b.png", PNG, "image/png"), ("c.mp4", MP4, "video/mp4")):
+            response = self.upload(client, conversation, name, content, text="See this")
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.data["text"], "See this")
+            self.assertEqual(response.data["attachment"]["name"], name)
+            self.assertEqual(response.data["attachment"]["type"], kind)
+
+    def test_type_comes_from_the_content_not_from_the_name(self):
+        conversation, token = self.guest_chat()
+        fake = SimpleUploadedFile("invoice.pdf", b"MZ program", content_type="application/pdf")
+        response = client_for(guest_token=token).post(self.url(conversation, "attachments/"), {"file": fake})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Only PDF", response.data["message"])
+        self.assertFalse(Attachment.objects.exists())
+        self.assertEqual(conversation.messages.count(), 1)
+
+    def test_size_limit(self):
+        conversation, token = self.guest_chat()
+        with patch.object(attachments, "MAX_ATTACHMENT_BYTES", 20):
+            self.assertEqual(self.upload(client_for(guest_token=token), conversation, "a.pdf", PDF + b"x" * 20).status_code, 400)
+        with patch("chat.views.MAX_ATTACHMENT_BYTES", -64 * 1024):
+            self.assertEqual(self.upload(client_for(guest_token=token), conversation, "a.pdf", PDF).status_code, 413)
+        self.assertEqual(self.saved_files(), [])
+
+    def test_a_missing_or_empty_file_is_refused(self):
+        conversation, token = self.guest_chat()
+        client = client_for(guest_token=token)
+        self.assertEqual(client.post(self.url(conversation, "attachments/"), {"text": "no file"}).status_code, 400)
+        self.assertEqual(self.upload(client, conversation, "a.pdf", b"").status_code, 400)
+
+    def test_download_is_private_and_never_uses_the_name_on_disk(self):
+        conversation, token = self.guest_chat()
+        attachment = self.upload(client_for(guest_token=token), conversation, "../../evil.pdf", PDF).data["attachment"]
+        self.assertEqual(attachment["name"], "evil.pdf")
+        self.assertNotIn("evil", str(self.saved_files()))
+        url = self.url(conversation, f"attachments/{attachment['id']}/")
+        response = client_for(guest_token=token).get(url)
+        self.assertEqual(b"".join(response.streaming_content), PDF)
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertEqual(client_for().get(url).status_code, 404)
+        self.assertEqual(client_for(self.agent).get(url).status_code, 404)
+        claim_conversation(conversation, self.agent)
+        self.assertEqual(b"".join(client_for(self.agent).get(url).streaming_content), PDF)
+
+    def test_an_attachment_cannot_be_read_through_another_chat(self):
+        conversation, token = self.guest_chat()
+        attachment = self.upload(client_for(guest_token=token), conversation, "a.pdf", PDF).data["attachment"]
+        other, other_token = self.guest_chat()
+        url = self.url(other, f"attachments/{attachment['id']}/")
+        self.assertEqual(client_for(guest_token=other_token).get(url).status_code, 404)
+
+
+class DetectTypeTests(SimpleTestCase):
+    def test_other_formats_are_refused(self):
+        for content in (b"<svg onload=alert(1)>", b"<html>", b"PK\x03\x04zip", b"", b"\x00\x00\x00\x18ftypheic", b"RIFF1234WAVE"):
+            self.assertIsNone(detect_type(content))
+
+    def test_allowed_formats(self):
+        self.assertEqual(detect_type(b"\xff\xd8\xff\xe0"), "image/jpeg")
+        self.assertEqual(detect_type(b"GIF89a"), "image/gif")
+        self.assertEqual(detect_type(b"RIFF1234WEBP"), "image/webp")
+        self.assertEqual(detect_type(b"\x00\x00\x00\x14ftypqt  "), "video/quicktime")
+        self.assertEqual(detect_type(b"\x1a\x45\xdf\xa3...webm"), "video/webm")
 
 
 class ChatConcurrencyTests(TransactionTestCase):
